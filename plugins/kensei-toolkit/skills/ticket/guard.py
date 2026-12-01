@@ -69,7 +69,8 @@ Blocks, in code, what the skill may only do on the user's explicit command:
                tool whose only changed key is the status (state, transition), gh issue close /
                reopen. A typed command that names tasks covers exactly those tasks, each once
                (the call's task id, issue number or key matched against the ids and link
-               segments typed); naming none, or an option's [status], covers one change
+               segments typed); naming none, or an option's [status], covers one change; a typed
+               /ticket <task> covers one change of that task
   create-task  creating a task / issue (clickup_create_task, create_issue, gh issue create, an
                operator create on a task model); one command covers the whole batch
   tracker      any other tracker write (MCP tool, clickup_execute_operator write pairs, gh issue /
@@ -215,6 +216,11 @@ else («тесты не трогай») voids nothing.
                  user's words mention a push at all («не пушь», «пуш потом») or hold it back
                  («только закоммить», «локально»); the model's own
                  arguments to it add nothing else
+  the ticket skill  a typed `/kensei-toolkit:ticket <task>` takes the task into work: one
+                 status change of the task its first argument names (a link or an id), the
+                 skill keeping it to the in-progress status. Nothing when the first argument
+                 names no task or the arguments hold the status back («без статуса», «статус
+                 не трогай», "don't touch the status"); a /ticket the model invoked grants none
   AskUserQuestion answers after that message: an option the user picked grants exactly the tags
                  in its label — [commit] [merge-local] [push] [pr] [merge] [force-push]
                  [publish] [repo-admin] [reset] [delete-branch] [status] [create-task] [tracker-edit]
@@ -846,6 +852,30 @@ def commit_command(text):
     return grants
 
 
+TICKET_SKILL = re.compile(r"^/?(?:kensei-toolkit:)?ticket$")
+# «/ticket 86abc без статуса», «статус не трогай», "don't touch the status": no start status
+NO_START = re.compile(r"(?:без|не)\s+(?:\S+\s+){0,2}(?:статус|в\s+работу)|статус\w*\s+не\s|"
+                      r"(?:don't|do\s+not|no)\s+(?:\S+\s+){0,2}status", re.I)
+
+
+def ticket_start(text):
+    """The task a typed `/kensei-toolkit:ticket <task>` takes into work: typing it is the command
+    to move that task — its first argument, a link or an id — to its in-progress status, once.
+    Which status the call sets the guard cannot see; the skill keeps it to the in-progress one.
+    -> the task ref as a one-element set, an empty set when the first argument names no task or
+    the arguments hold the status back, None when the text is not that command."""
+    m = re.match(r"\s*(?:<command-message>[^<]*</command-message>\s*)?"
+                 r"<command-name>\s*(/[^<\s]*)\s*</command-name>", text or "")
+    if not m or not TICKET_SKILL.match(m.group(1)):
+        return None
+    args = re.search(r"<command-args>(.*?)</command-args>", text, re.S)
+    args = args.group(1) if args else ""
+    words = args.split()
+    if not words or NO_START.search(normalize_text(args)):
+        return set()
+    return status_refs(words[0])
+
+
 def raw_text(entry):
     if entry.get("type") == "attachment":
         return blocks_text(entry["attachment"].get("prompt"))
@@ -1107,7 +1137,9 @@ def read_authorization(transcript_path, cwd):
     if "status" in typed:
         refs = status_refs(text)
         open_status = not refs
-    shown = unprefix(normalize_comment("\n".join(
+    # a typed /ticket <task> takes that task into work: one status change of it
+    refs |= (ticket_start(raw_text(human)) or set()) if human else set()
+    shown =unprefix(normalize_comment("\n".join(
         blocks_text(e["message"].get("content")) for e in after if e.get("type") == "assistant")))
     calls, replay = {}, {"replay": True}
     for entry in after:
@@ -1139,8 +1171,7 @@ def read_authorization(transcript_path, cwd):
                     if b.get("name") == "Skill" and re.search(
                             r"(?:^|:)ticket$", str(inp.get("skill", ""))):
                         actions -= typed  # the model invoked /ticket: earlier typing is void
-                        if "status" in typed:
-                            refs, open_status = set(), False
+                        refs, open_status = set(), False  # a typed /ticket's start status too
                         typed = set()
                     elif b.get("name") == "Skill" and str(inp.get("skill", "")) == \
                             "kensei-toolkit:commit" and "commit" in typed and not skill_push \

@@ -31,7 +31,7 @@ Changed: <files, one line each>
 Review findings not blocking: <short list, or "none">
 Evidence: <absolute paths in the run dir> · notes <not committed | committed to <notes_path>/<task_id>/ | not committed: <notes_path> is ignored>
 Diff tour: <path to the page | not built: <reason>>
-Task status: unchanged | changed to <status> | cannot change: <reason>
+Task status: <at start: <from> → <in progress> | unchanged> · <then: unchanged | changed to <status> | cannot change: <reason>>
 Task comment: none | posted <id> | sent, not confirmed | handed to user
 ```
 
@@ -222,7 +222,8 @@ Requires the status vocabulary from Step 2 **and** `tracker_channel` `mcp` or `c
 browser; otherwise the user changes it. One update call whose only field is the status. Map the
 user's words onto the vocabulary; no clear match or several → ask with the real names.
 `status_map:` in project rules may name the target, never a guess. Offer the review status only
-for `accepted`; other outcomes keep the status unless the user orders otherwise.
+for `accepted`; other outcomes keep the status unless the user orders otherwise — a task SKILL.md
+Step 2 moved to in progress stays there (it is still being worked on).
 
 ### 7. Changes after the gate
 

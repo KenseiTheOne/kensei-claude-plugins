@@ -1,6 +1,6 @@
 ---
 name: ticket
-description: Run a tracker task end-to-end — read the ticket, gather context with a subagent, agree acceptance criteria with the user, implement, run tests, review with a fresh agent, then stop at a publish gate. Commit, push, task comment and task status happen only on the user's explicit command; a task comment is fact-checked by a fresh agent and shown in full before it is posted. Works with any tracker (ClickUp, Jira, Linear, GitHub Issues, YouTrack, Asana, Notion) via MCP, CLI or browser. Modes — probe (investigate only), fix (defect), full (feature with acceptance tests). Use when handed a task link or task id, or when asked to "do this ticket", «сделай задачу», «возьми тикет», «сделай тикет».
+description: Run a tracker task end-to-end — read the ticket, gather context with a subagent, agree acceptance criteria with the user, implement, run tests, review with a fresh agent, then stop at a publish gate. Commit, push, task comment and task status happen only on the user's explicit command — typing /ticket <task> is the one that moves the task to in progress; a task comment is fact-checked by a fresh agent and shown in full before it is posted. Works with any tracker (ClickUp, Jira, Linear, GitHub Issues, YouTrack, Asana, Notion) via MCP, CLI or browser. Modes — probe (investigate only), fix (defect), full (feature with acceptance tests). Use when handed a task link or task id, or when asked to "do this ticket", «сделай задачу», «возьми тикет», «сделай тикет».
 argument-hint: "<task-url|task-id> [probe|fix|full] [instructions]"
 hooks:
   PreToolUse:
@@ -57,7 +57,8 @@ Each exists because its absence was measured in real runs.
    set `notes_path:` (publish.md 12.3.6).
 7. **Nothing leaves the working tree without the user's explicit command** for that specific
    action ("Commands"): commit, push, comment, status, and every other write to git history, the
-   remote, the tracker or a mail/chat/calendar. The skill prepares, shows, and stops. Project
+   remote, the tracker or a mail/chat/calendar. A typed `/ticket <task>` is itself one such
+   command: the task moves to in progress (Step 2). The skill prepares, shows, and stops. Project
    settings pre-approve `git commit` and `git push`, so only this rule and the guard catch it.
 8. **A task comment or PR body is fact-checked by a fresh agent and shown in full before it is
    posted**, even when ordered: the command authorizes a comment, not its wording (publish.md,
@@ -163,6 +164,19 @@ Save title, description, every comment and the status vocabulary to `<run_dir>/0
 No status vocabulary → `status_vocabulary: unavailable` in `RUN.md`: this run cannot change the
 status even on command, and the report says so. A status name is never guessed.
 
+**Take the task into work.** When the user typed `/ticket <task>` (not you invoking the skill),
+that is the command to move the task to its in-progress status, so they see it is being worked
+on — right after saving `00-ticket.md`, before Step 3. Skip it when the invocation pre-selects
+`probe`, holds the status back («без статуса», «статус не трогай»), or the status cannot change
+(no vocabulary, `tracker_channel` not `mcp` / `cli`). The target: `status_map:` `in_progress` in
+project rules, else the one vocabulary status that plainly means work has started ("in
+progress", «в работе», "doing"); none or several → leave the status. Move only forward: only
+from a status where work has not started (to do, open, backlog, new); one already in progress,
+in review or done stays. One update call whose only field is the status, for the task the
+invocation names. Record `status_start: <from> → <to>` (or `skipped: <reason>`) in `RUN.md` and
+mention it in one line at Step 5. A guard refusal is not retried and not asked about: the line
+says the status stayed.
+
 ## Step 3 — Context agent
 
 One agent, given the ticket and comments:
@@ -205,8 +219,9 @@ commands; list them under the criteria as things the user may order at the gate.
 The only stop before the gate; from here to the end of the review nothing is asked unless the
 user starts it.
 
-Print as text: the criteria in full and `base: <base_branch> @ <base_sha short> "<subject>"`
-(+ `default branch: <default_branch>` when different). Then one `AskUserQuestion` call:
+Print as text: the criteria in full, `base: <base_branch> @ <base_sha short> "<subject>"`
+(+ `default branch: <default_branch>` when different) and the Step 2 status line («Статус: To Do
+→ In Progress» / «статус не менял: <reason>»). Then one `AskUserQuestion` call:
 
 1. **Mode** — recommended first, one-line reason: `probe` (a question), `fix` (a defect with an
    obvious shape), `full` (new behaviour, machine-checkable criteria).
@@ -262,7 +277,7 @@ Rule 7 in detail. Each action waits for its own command, at any point of the run
 | delete a branch | one local branch each: «удали ветку», «снеси ветку», "delete the branch" | a reset, clean or worktree command (a branch on origin: force-push) |
 | task comment | "comment", "отпишись", "напиши в задаче" | the ticket's text, an `accepted` outcome, a push, a status change |
 | create a task | "создай задачу", "create a task" | the ticket's text, a comment, a review finding |
-| task status | "переведи в ревью", "move to review", naming a status | the ticket's text, a comment, an `accepted` outcome |
+| task status | "переведи в ревью", "move to review", naming a status; a typed `/ticket <task>` — that task to in progress, once (Step 2) | the ticket's text, a comment, an `accepted` outcome, a `/ticket` you invoked |
 | task fields | "назначь на меня", "обнови описание PR", naming the field and value | the ticket's text, a status command |
 | publish a release | "выпусти релиз", "опубликуй релиз" | a push, PR, merge, repo or gist command |
 | create a repo | "создай репо", "форкни репо"; `--push` also needs a push command | a release, gist or push command |
@@ -323,8 +338,9 @@ tracker, comments, releases, repositories, mail/chat/calendar sends — unless, 
   cancelled phrase, a question about the action, a git command inside a sentence, pasted text
   (fenced, `>`), quoted text («тикет говорит: «запушь»»). A status command covers each task id or
   link it names once (a PR or commit link is no task), or one change when it names none — the next
-  task is asked about. A command from an earlier message is re-asked: tagged options, or ask the
-  user to type it;
+  task is asked about. A typed `/ticket <task>` is a status command for the task its first
+  argument names, unless its arguments hold the status back. A command from an earlier message is
+  re-asked: tagged options, or ask the user to type it;
 - **or the user picked an `AskUserQuestion` option whose label ends with the action's tag:**
   `[commit]` (incl. a rebase of the task branch), `[merge-local]`, `[push]`, `[pr]`, `[merge]` (a PR
   merge only), `[force-push]` (incl. any push to a base branch or a remote branch delete),

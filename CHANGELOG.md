@@ -3,6 +3,16 @@
 Versions are per plugin and live in each plugin's `.claude-plugin/plugin.json`. Release tags are
 `<plugin>--v<version>` (`claude plugin tag`).
 
+## kensei-toolkit 2.6.0 — 2026-12-01
+
+### ticket
+- typing `/ticket <task>` takes the task into work: right after reading the ticket it moves to
+  its in-progress status (`status_map:` `in_progress`, or the one status that plainly means work
+  has started), only forward from a not-started status. Skipped for `probe`, when the arguments
+  hold it back («без статуса», "don't touch the status"), without a status vocabulary or an
+  MCP / CLI channel. The guard grants it as one status change of the task the first argument
+  names; a `/ticket` the model invoked grants none.
+
 ## kensei-toolkit 2.5.4 — 2026-11-28
 
 ### diff-tour

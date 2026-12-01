@@ -2165,6 +2165,33 @@ class Release201ReviewTest(unittest.TestCase):
         self.assertIsNone(run_hook(*bash("gh issue close 12"), gh))
         self.assertIsNotNone(run_hook(*bash("gh issue close 13"), gh))
 
+    def test_typed_ticket_takes_its_task_into_work(self):
+        upd = lambda tid: ("mcp__clickup__clickup_update_task",
+                           {"task_id": tid, "status": "in progress"})
+        start = [invocation("https://app.clickup.com/t/86abc1 fix как в 86xyz9"), assistant()]
+        self.assertIsNone(run_hook(*upd("86abc1"), start))
+        self.assertIn("named", run_hook(*upd("86xyz9"), start))  # only the first argument
+        self.assertIsNotNone(run_hook(*upd("86abc1"), flat(start, call(*upd("86abc1")))))  # once
+        # the start status is a status change only, and nothing else is granted
+        self.assertIsNotNone(run_hook("mcp__clickup__clickup_update_task",
+                                      {"task_id": "86abc1", "status": "x", "name": "y"}, start))
+        self.assertIsNotNone(run_hook(*bash("git commit -m x"), start))
+        bare = [invocation("86abc1"), assistant()]
+        self.assertIsNone(run_hook(*upd("86abc1"), bare))
+        gh = [invocation("https://github.com/o/r/issues/12"), assistant()]
+        self.assertIsNone(run_hook(*bash("gh issue reopen 12 --repo o/r"), gh))
+        for held in ["86abc1 без статуса", "86abc1 статус не трогай",
+                     "86abc1 fix, don't touch the status", "починить вот это", ""]:
+            self.assertIsNotNone(run_hook(*upd("86abc1"), [invocation(held), assistant()]), held)
+        # a later typed message ends it; a /ticket the model invoked grants nothing
+        self.assertIsNotNone(run_hook(*upd("86abc1"), start + [human("продолжай")]))
+        model = flat(human("сделай задачу 86abc1"), assistant(),
+                     call("Skill", {"skill": "kensei-toolkit:ticket", "args": "86abc1"}))
+        self.assertIsNotNone(run_hook(*upd("86abc1"), model))
+        # «в работу» typed in the invocation is the same single change, not two
+        both = [invocation("86abc1 в работу"), assistant()]
+        self.assertIsNotNone(run_hook(*upd("86abc1"), flat(both, call(*upd("86abc1")))))
+
     def test_queued_status_command_adds_tasks(self):
         upd = lambda tid: ("mcp__clickup__clickup_update_task", {"task_id": tid, "status": "review"})
         first = flat(human("переведи 86abc1 и 86abc2 и 86abc3 в ревью"), call(*upd("86abc1")),
