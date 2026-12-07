@@ -3,6 +3,22 @@
 Versions are per plugin and live in each plugin's `.claude-plugin/plugin.json`. Release tags are
 `<plugin>--v<version>` (`claude plugin tag`).
 
+## kensei-toolkit 2.9.0 — 2026-12-08
+
+### diff-tour
+- with a queue there is no separate whole diff: the folds — a group of units flagged by the
+  author, and everything nobody raised — open as the files' cards (notes, side by side or
+  unified), each file once; a file whose every unit is listed in the queue has no card. A unit
+  link opens the fold it is in. `--all` pages are unchanged.
+
+### ticket
+- each picked option carrying an action's tag covers one use: «Коммит #164 [commit]» and
+  «Коммит #165 [commit]» in two questions are two commits (as `[status]` picks already were).
+- «влей / залей в мейн» also grants merging the task's PR (`gh pr merge`), as it already granted
+  the push to the base branch; «смерджи в мейн» and «…, но не пушь» do not.
+- `2>&1` / `2>log` after a command is a stream number, not a word: `git apply p.patch 2>&1` no
+  longer reads `2` as a patch it cannot open.
+
 ## kensei-toolkit 2.8.0 — 2026-12-08
 
 ### ticket

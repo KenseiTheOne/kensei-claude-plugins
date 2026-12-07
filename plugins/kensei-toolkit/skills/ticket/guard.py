@@ -439,7 +439,10 @@ RU_IMPERATIVE = {
             r"за(?:лей|ливай)(?:те|ся)?(?:\s+\S+){0,2}\s+(?:(?:на|в)\s+)?(?:ветк\w*|бранч\w*|"
             r"origin|remote|ремоут|гит|github|гитхаб)",
     "pr": r"(?:открой|создай|сделай|заведи)(?:\s+\S+)?\s+" + PR_WORDS,
-    "merge": r"(?:за|с)?мерд?ж(?:и|ни)(?:\s+\S+)?\s+(?:пр|pr|пулл\w*|pull\s+request|mr|мр)",
+    "merge": r"(?:за|с)?мерд?ж(?:и|ни)(?:\s+\S+)?\s+(?:пр|pr|пулл\w*|pull\s+request|mr|мр)|"
+             # «влей / залей в мейн» puts the work on the remote base branch — through the PR
+             # when there is one; «смерджи в мейн» stays local
+             + POUR + r"(?:\s+\S+){0,2}\s+(?:в|на)\s+" + BASE_WORDS,
     "force": r"форсни|(?:за)?форс-?пуш\w*|(?:удали|снеси|грохни)(?:\s+\S+){0,2}\s+(?:ветк|бранч)\w*"
              r"(?:\s+\S+)?\s+(?:на|с|со|из|в)\s+(?:origin|remote|ремоут\w*|гитхаб\w*|github|сервер\w*|"
              r"удал[её]нн\w*)|(?:за)?пуш\w*(?:\s+\S+)?\s+(?:в|на)\s+" + BASE_WORDS +
@@ -701,8 +704,8 @@ def detect(text):
             if "commit" in found - before and SQUASH.search(core):
                 found.add("history")  # squashing several commits needs reset --soft
             added = found - before
-        if no_push:  # «залей в мейн, но не пушь»: the merge stays local
-            found -= {"push", "force"} - at_start
+        if no_push:  # «залей в мейн, но не пушь»: the merge stays local, the PR unmerged
+            found -= {"push", "force", "merge"} - at_start
     return found
 
 
@@ -1137,6 +1140,16 @@ def read_authorization(transcript_path, cwd):
     # status grants: the tasks a typed status command named, each changed once; or, when it
     # named none, one change of any task — and one more for each picked option carrying [status]
     refs, open_status = set(), 0
+    # grants beyond the first, one per further picked option carrying the action's tag: «Коммит
+    # #164 [commit]» and «Коммит #165 [commit]» picked in two questions are two commits
+    extra = {}
+
+    def use(action):
+        if extra.get(action, 0) > 0:
+            extra[action] -= 1
+        else:
+            actions.discard(action)
+
     if "status" in typed:
         refs = status_refs(text)
         open_status = 0 if refs else 1
@@ -1152,6 +1165,7 @@ def read_authorization(transcript_path, cwd):
                                           or NO_PUSH_ARGS.search(queued_text))
             if revokes(queued_text):  # it voids every command so far and grants nothing itself
                 actions, approved, typed, refs, open_status = set(), set(), set(), set(), 0
+                extra = {}
                 continue
             granted = commit_command(raw_text(entry))
             if granted is None:
@@ -1174,6 +1188,7 @@ def read_authorization(transcript_path, cwd):
                     if b.get("name") == "Skill" and re.search(
                             r"(?:^|:)ticket$", str(inp.get("skill", ""))):
                         actions -= typed  # the model invoked /ticket: earlier typing is void
+                        extra = {a: n for a, n in extra.items() if a in actions}
                         refs, open_status = set(), 0  # a typed /ticket's start status too
                         typed = set()
                     elif b.get("name") == "Skill" and str(inp.get("skill", "")) == \
@@ -1202,9 +1217,9 @@ def read_authorization(transcript_path, cwd):
                             else:
                                 open_status = max(0, open_status - 1)
                         elif item[0] in CONSUMED_BY_USE:
-                            actions.discard(item[0])
+                            use(item[0])
                         elif item[0] == "base-sync" and "merge-local" not in actions:
-                            actions.discard("commit")  # under merge-local it is part of the merge
+                            use("commit")  # under merge-local it is part of the merge
                         elif item[0] == "comment":
                             for t in comment_candidates(item):
                                 used.add(normalize_comment(t))
@@ -1212,7 +1227,10 @@ def read_authorization(transcript_path, cwd):
             answer = entry.get("toolUseResult")
             if isinstance(answer, dict) and isinstance(answer.get("answers"), dict):
                 granted, ok, missed, picks = read_answers(answer, shown)
-                open_status += picks  # «in progress [status]» picked for three tasks: three
+                open_status += picks.pop("status", 0)  # «in progress [status]» for three: three
+                for a, n in picks.items():  # the first pick is the grant itself, unless it is open
+                    if a in CONSUMED_BY_USE:
+                        extra[a] = extra.get(a, 0) + (n if a in actions else n - 1)
                 actions |= granted
                 approved |= ok
                 unseen |= missed
@@ -1228,11 +1246,11 @@ STATUS_LEFT = None  # (task refs a status command named and not yet changed, ope
 
 
 def read_answers(result, shown):
-    """(granted actions, approved comment texts, comment texts not shown, status picks): the
-    last is how many picked options carry [status] — each covers one status change."""
+    """(granted actions, approved comment texts, comment texts not shown, picks): the last is
+    {action: how many picked options carry its tag} — each pick covers one use."""
     if result.get("afkTimeoutMs") or result.get("followUp"):
-        return set(), set(), set(), 0
-    granted, approved, unseen, status_picks = set(), set(), set(), 0
+        return set(), set(), set(), {}
+    granted, approved, unseen, counts = set(), set(), set(), {}
     questions = {q.get("question"): q for q in result.get("questions") or [] if isinstance(q, dict)}
     annotations = result.get("annotations") if isinstance(result.get("annotations"), dict) else {}
     for question, answer in result["answers"].items():
@@ -1254,7 +1272,8 @@ def read_answers(result, shown):
             for tag in TAG_RE.findall(pick):
                 tag = tag.lower()
                 if tag in TAGS:
-                    status_picks += TAGS[tag] == "status"
+                    for a in {TAGS[tag]} | TAG_ALSO.get(tag, set()):
+                        counts[a] = counts.get(a, 0) + 1
                     granted.add(TAGS[tag])
                     granted |= TAG_ALSO.get(tag, set())
                     continue
@@ -1272,7 +1291,7 @@ def read_answers(result, shown):
                     or (bool(norm) and unprefix(norm) in shown)
                 if previews.count(norm) == 1:
                     (approved if displayed else unseen).add(norm)
-    return granted, approved, unseen, status_picks
+    return granted, approved, unseen, counts
 
 
 # --- what the tool call would do ----------------------------------------------------------
@@ -1308,7 +1327,7 @@ def lex(command):
     character at a time by copying it, so a long word goes in as a short marker holding what
     shlex would make of it (quotes and escapes resolved) and comes back in the words: the same
     result in linear time."""
-    runs, out, i, n = [], [], 0, len(command)
+    runs, out, i, n, dropped = [], [], 0, len(command), False
     if "\0" in command:  # no room for markers: shlex reads it as is
         i = n
     while i < n:
@@ -1337,12 +1356,14 @@ def lex(command):
         if i - start >= 256 and quote is None:
             runs.append("".join(text))
             out.append(f"\0{len(runs) - 1}\0")
+        elif i > start and i < n and command[i] in "<>" and command[start:i].isdigit():
+            dropped = True  # `2>&1`, `2>log`: the stream's number, not a word of the command
         else:
             out.append(command[start:i])
         if i < n:
             out.append(command[i])
             i += 1
-    if runs:
+    if runs or dropped:
         command = "".join(out)
     lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|()<>")
     lexer.whitespace_split = True

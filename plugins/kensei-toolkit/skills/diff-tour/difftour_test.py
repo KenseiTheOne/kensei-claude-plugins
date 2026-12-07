@@ -984,23 +984,26 @@ class Triage(unittest.TestCase):
         self.assertIn("queue: 1 suspected · 2 worth a look · 1 folded (reviewers: 1, 2)", out)
         self.assertIn("  ! h1    a.cs  [1] wrong `sign`", out)
         q = self.queue()
-        self.assertEqual(q.count('<li class="qi suspect">'), 1)
-        self.assertEqual(q.count('<li class="qi risk">'), 2)
+        self.assertEqual(q.count('<li class="qi suspect" id="q-h1">'), 1)
+        self.assertEqual(q.count('<li class="qi risk"'), 2)
         self.assertIn("wrong <code>sign</code> <span class=\"by\">all reviewers</span>", q)
         self.assertIn("callers", q)
         self.assertIn("<code>fs.rm(dir)</code>", q)
         self.assertIn("author: Untested", q)
         self.assertIn("1 units have no author note", q)
-        self.assertNotIn('data-unit="h3"', q)
-        self.assertNotIn("data-unit=\"h1\"><td", q)  # code copies are not link targets
-        self.assertNotIn('<tr class="hunk"', q)
+        listed = q.split("<h2>Everything else</h2>")[0]
+        self.assertNotIn('data-unit="h3"', listed)
+        self.assertNotIn("data-unit=\"h1\"><td", listed)  # code copies are not link targets
+        self.assertNotIn('<tr class="hunk"', listed)
         html = page(self.run_dir)
         self.assertNotIn("data-mode", html)  # no switch: one page
-        # the whole diff is on the page, folded under the queue
-        self.assertIn('<details class="whole"><summary>Whole diff — 4 files, 4 units</summary>'
-                      '<nav class="files-nav"', html)
-        self.assertLess(html.index('<section class="queue">'), html.index('class="whole"'))
-        self.assertIn("<main>", html.split('class="whole"')[1])
+        # no separate whole diff: what nobody raised opens as its file's card in the queue
+        self.assertNotIn("<main>", html)
+        self.assertNotIn('class="files-nav"', html)
+        self.assertIn('<h2>Everything else</h2><details class="qfold"><summary>1 units: neither '
+                      'the reviewers nor the risk rules found anything there</summary>'
+                      '<details class="file', q)
+        self.assertEqual(q.count('<details class="file'), 1)  # c.cs only: the rest is listed
 
     def test_queue_code_is_open(self):
         # The queue is what the user came to read: the code shows without a click.
@@ -1027,17 +1030,18 @@ class Triage(unittest.TestCase):
         triage(run_dir, "2", suspects=[], risks=[])
         code, out, err = run(run_dir, "build", run_dir)
         self.assertEqual(code, 0, err)
-        self.assertIn("queue: 0 suspected · 1 worth a look · 4 flagged stray (one line) · "
+        self.assertIn("queue: 0 suspected · 1 worth a look · 4 flagged stray (folded) · "
                       "0 folded", out)
         q = page(run_dir).split('<section class="queue">')[1].split("</section>")[0]
-        self.assertEqual(q.count('<li class="qi risk">'), 1)
-        self.assertEqual(q.count('<li class="qi group">'), 1)
-        self.assertIn("<summary>Stray change — 4 units</summary>", q)
-        group = q.split('<li class="qi group">')[1]
+        self.assertEqual(q.count('<li class="qi risk"'), 1)
+        # the fold opens as the four files' cards, as the whole diff showed them
+        group = q.split('<details class="qfold"><summary>Stray change — 4 units</summary>')[1]
+        self.assertEqual(group.count('<details class="file'), 4)
         for i in range(2, 6):
             self.assertIn(f'data-unit="h{i}"', group)
         self.assertNotIn('data-unit="h1"', group)
-        self.assertIn("4 flagged by the author, as one line each", q)
+        self.assertNotIn("Everything else", q)
+        self.assertIn("4 flagged by the author, folded", q)
 
     def test_what_nobody_raised_is_folded(self):
         with open(os.path.join(self.run_dir, "notes.json"), "w", encoding="utf-8") as fh:
@@ -1049,7 +1053,8 @@ class Triage(unittest.TestCase):
         code, out, err = self.build()
         self.assertEqual(code, 0, err)
         self.assertIn("queue: 0 suspected · 1 worth a look · 3 folded", out)
-        self.assertIn("The other 3 units are folded", self.queue())
+        self.assertIn("<summary>3 units: neither the reviewers nor the risk rules found anything "
+                      "there</summary>", self.queue())
 
     def test_empty_queue_says_so(self):
         r = repo({"a.cs": "one\n"})

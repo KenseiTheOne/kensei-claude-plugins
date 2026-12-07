@@ -2212,6 +2212,40 @@ class Release201ReviewTest(unittest.TestCase):
         self.assertIsNone(run_hook(*upd("86bbb2"), once))
         self.assertIsNotNone(run_hook(*upd("86ccc3"), flat(once, call(*upd("86bbb2")))))
 
+    def test_each_commit_pick_is_one_commit(self):
+        """«Коммит #164 [commit]» and «Коммит #165 [commit]» in two questions are two commits."""
+        opts = lambda n: [(f"Коммит #{n} [commit]", None), ("Ничего", None)]  # noqa: E731
+        two = flat(human("разбери PR"), assistant(), answer("#164?", opts(164), "Коммит #164 [commit]"),
+                   answer("#165?", opts(165), "Коммит #165 [commit]"))
+        once = flat(two, call(*bash("git commit -m a")))
+        self.assertIsNone(run_hook(*bash("git commit -m b"), once))
+        self.assertIsNotNone(run_hook(*bash("git commit -m c"),
+                                      flat(once, call(*bash("git commit -m b")))))
+        # a typed command and one pick: two
+        typed = flat(human("закоммить"), assistant(), answer("#165?", opts(165), "Коммит #165 [commit]"),
+                     call(*bash("git commit -m a")))
+        self.assertIsNone(run_hook(*bash("git commit -m b"), typed))
+        # a message that holds back voids the extra picks too
+        held = flat(two, queued("стоп, подожди"))
+        self.assertIsNotNone(run_hook(*bash("git commit -m a"), held))
+
+    def test_pour_into_main_merges_the_pr(self):
+        merge = bash("gh pr merge 177 --merge --delete-branch")
+        self.assertIsNone(run_hook(*merge, [human("так влей в мейн, удали ветку")]))
+        self.assertIsNone(run_hook(*merge, [human("залей в мейн")]))
+        self.assertIsNotNone(run_hook(*merge, [human("смерджи в мейн")]))  # a local merge
+        self.assertIsNotNone(run_hook(*merge, [human("не вливай в main")]))
+
+    def test_stream_number_is_no_word(self):
+        self.assertEqual(guard.lex("git apply p.patch 2>&1"), ["git", "apply", "p.patch", ">&", "1"])
+        self.assertEqual(guard.lex("echo 2 > x"), ["echo", "2", ">", "x"])
+        self.assertEqual(guard.lex("git commit -m 'a 2>b'"), ["git", "commit", "-m", "a 2>b"])
+        fd, patch = tempfile.mkstemp(suffix=".patch")
+        with os.fdopen(fd, "w") as f:
+            f.write("diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n")
+        self.assertNotIn("opaque", [k[0] for k in guard.classify(
+            "Bash", {"command": f"git apply --3way {patch} 2>&1"}, TASKREPO)])
+
     def test_status_through_a_rest_api(self):
         """curl that changes only the status through the tracker's REST API is a status change of
         that task, as the same change through an MCP tool is."""

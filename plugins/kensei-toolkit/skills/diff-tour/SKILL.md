@@ -1,6 +1,6 @@
 ---
 name: diff-tour
-description: Annotated diff for self-review before a commit — renders the changes (uncommitted work with untracked files, or a ref or range) as a local HTML page in the system browser that opens on a queue of what the user should look at (suspected failures and risky changes raised by two fresh reviewers and the script's risk rules, everything else folded), with the whole diff folded under it — file by file, side by side or unified, with notes on what each change does and why it was made in this conversation, and every change no note explains marked "Unexplained". Use when the user asks to see the changes — "show the diff", "what changed", "review before commit", "diff tour", «покажи дифф», «что поменялось», «дифф-тур», «ревью перед коммитом» — or when another skill or the user's CLAUDE.md says to show changes this way. Read-only — it never stages, commits or edits the repository. Run it when showing the changes is asked for, not on your own after every edit.
+description: Annotated diff for self-review before a commit — renders the changes (uncommitted work with untracked files, or a ref or range) as a local HTML page in the system browser that opens on a queue of what the user should look at (suspected failures and risky changes raised by two fresh reviewers and the script's risk rules, everything else folded), with every other change in folds that open as the files' cards — file by file, side by side or unified, with notes on what each change does and why it was made in this conversation, and every change no note explains marked "Unexplained". Use when the user asks to see the changes — "show the diff", "what changed", "review before commit", "diff tour", «покажи дифф», «что поменялось», «дифф-тур», «ревью перед коммитом» — or when another skill or the user's CLAUDE.md says to show changes this way. Read-only — it never stages, commits or edits the repository. Run it when showing the changes is asked for, not on your own after every edit.
 argument-hint: "[all] [ref | a..b]"
 ---
 
@@ -17,8 +17,8 @@ look* — raised by a reviewer with a question to check, by the script's risk ru
 members and MemoryPack fields inserted or removed, other serialized format, destructive
 commands, secrets in code, build settings, weakened tests, the project's own
 `.claude/review-risk`), or by the author's own flags (three or more units raised by nothing
-but the same flag are one folded line listing them). Under a rule's hit a reviewer may add
-why it is safe; that does not take it out. Everything else is folded.
+but the same flag are one fold). Under a rule's hit a reviewer may add why it is safe; that
+does not take it out. Everything else is folded at the bottom.
 **Only the script folds; nobody can take a unit out of the queue** — the model and the
 reviewers can only add to it. Notes do not move units either way: a unit without a note is
 counted under the queue and marked Unexplained in the whole diff, but not raised for that
@@ -26,10 +26,11 @@ alone (on a big diff most units have none), and a note — `session` or `inferre
 nothing out.
 
 The page: a headline and a plain-language paragraph, summary panels (the script's own
-self-check first), the queue, then the whole diff — folded under one line below the queue, so
-every change is on the page — with the file list, a sticky side-by-side / unified switch and one
-card per file with notes placed under the lines they explain. A unit link in the queue opens it
-there. It is a local file; nothing is uploaded.
+self-check first), then the queue. Each item there shows its code; each fold opens as the files'
+cards — side by side or unified, with notes placed under the lines they explain — so every
+change is on the page, with no separate whole diff. A unit link opens the fold it is in. With
+`--all` (no queue) the page is the whole diff: the file list, a sticky side-by-side / unified
+switch and one card per file. It is a local file; nothing is uploaded.
 
 Design rationale (the owner's notes, not shipped with the plugin):
 `~/docs/brainstorms/2026-09-24-diff-tour-skill.md`.

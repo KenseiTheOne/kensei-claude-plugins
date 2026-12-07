@@ -1685,21 +1685,21 @@ LABELS = {
               "verdict": "{s} suspected · {r} worth a look · {k} of {t} units folded",
               "empty": "Nothing to look at: no reviewer and no rule raised any unit.",
               "suspects": "Suspected failures", "risks": "Worth a look",
-              "folded": "The other {k} units are folded: neither the reviewers nor the risk "
-                        "rules found anything there. They are in the whole diff below.",
+              "folded": "{k} units: neither the reviewers nor the risk rules found anything "
+                        "there",
+              "rest": "Everything else",
               "code": "code", "by_all": "all reviewers", "by": "reviewer {name}",
               "partial": "reviewer {name} read only {seen} of {total} units: what it did not "
                          "read was checked by the other reviewers and the rules alone",
               "loose_count": "{n} units have no author note. That alone does not raise them: "
-                             "they are listed in the Self-check panel and marked in the whole "
-                             "diff.",
+                             "they are listed in the Self-check panel and marked Unexplained "
+                             "where they show.",
               "why": {"path": "path", "line": "line", "section": "inside",
                       "test": "test weakened", "enum": "enum members",
                       "memorypack": "MemoryPack layout"},
               "author": "author: {flag}", "cleared": "why safe",
-              "flagged": "{n} flagged by the author, as one line each",
-              "groups": "Flagged by the author", "group": "{flag} — {n} units",
-              "whole": "Whole diff — {f} files, {t} units"},
+              "flagged": "{n} flagged by the author, folded",
+              "groups": "Flagged by the author", "group": "{flag} — {n} units"},
     },
     "ru": {
         "unexplained": "Не объяснено", "no_what": "без описания", "selfcheck": "Самопроверка",
@@ -1738,21 +1738,20 @@ LABELS = {
               "verdict": "подозрений: {s} · стоит взглянуть: {r} · свёрнуто {k} из {t} блоков",
               "empty": "Смотреть нечего: ни ревьюеры, ни правила не подняли ни одного блока.",
               "suspects": "Подозрения", "risks": "Стоит взглянуть",
-              "folded": "Остальные {k} блоков свёрнуты: ни ревьюеры, ни правила риска там "
-                        "ничего не нашли. Они — в «Весь дифф» ниже.",
+              "folded": "блоков: {k} — ни ревьюеры, ни правила риска там ничего не нашли",
+              "rest": "Остальное",
               "code": "код", "by_all": "все ревьюеры", "by": "ревьюер {name}",
               "partial": "ревьюер {name} прочёл только {seen} из {total} блоков: остальное "
                          "проверили лишь другие ревьюеры и правила",
               "loose_count": "Без заметки автора: {n} блоков. Сами по себе они в очередь не "
-                             "поднимаются — список в «Самопроверке», во всём диффе они "
-                             "помечены.",
+                             "поднимаются — список в «Самопроверке», в коде они помечены "
+                             "«Не объяснено».",
               "why": {"path": "путь", "line": "строка", "section": "внутри",
                       "test": "тест ослаблен", "enum": "члены enum",
                       "memorypack": "раскладка MemoryPack"},
               "author": "автор: {flag}", "cleared": "почему безопасно",
-              "flagged": "помечено автором: {n}, свёрнуто в строку",
-              "groups": "Помечено автором", "group": "{flag} — блоков: {n}",
-              "whole": "Весь дифф — файлов: {f}, блоков: {t}"},
+              "flagged": "помечено автором: {n}, свёрнуто",
+              "groups": "Помечено автором", "group": "{flag} — блоков: {n}"},
     },
 }
 
@@ -1993,7 +1992,7 @@ class Page:
             h = f["hunks"][u["hunk"]]
             head = f'{h["header"]} {h["section"]}'.strip()
             where = f'<span class="where">{esc(head)}</span>'
-        out = [f'<li class="qi {cls}"><div class="qhead"><a href="#f{u["file"]}" '
+        out = [f'<li class="qi {cls}" id="q-{esc(u["id"])}"><div class="qhead"><a href="#f{u["file"]}" '
                f'data-unit="{esc(u["id"])}">{esc(u["id"])}</a><span class="fpath">'
                f'{esc(unit_path(f))}</span>{where}</div>'
                f'<ul class="qwhy">{"".join(lines)}</ul>']
@@ -2067,19 +2066,25 @@ class Page:
                 out.append(self.queue_item(u, "risk",
                                            [self.reason_line(*r) for r in reasons[u["id"]]]))
             out.append("</ol>")
+        # what is folded opens as the file cards of the whole diff, each file once: in the first
+        # fold holding one of its units. A file whose every unit is listed above has no card.
+        raised = set(suspects) | {u["id"] for u in risk}
+        folds = [(Q["group"].format(flag=self.L["flag"][flag], n=len(us)), {u["id"] for u in us})
+                 for flag, us in groups.items()]
+        rest = {u["id"] for u in self.units} - raised - {i for _, ids in folds for i in ids}
+        if rest:
+            folds.append((Q["folded"].format(k=len(rest)), rest))
+        placed = set()
         if groups:
-            out.append(f'<h2>{esc(Q["groups"])}</h2><ol>')
-            for flag, us in groups.items():
-                head = Q["group"].format(flag=self.L["flag"][flag], n=len(us))
-                rows = "".join(
-                    f'<li><a href="#f{u["file"]}" data-unit="{esc(u["id"])}">{esc(u["id"])}</a>'
-                    f'<span class="fpath">{esc(unit_path(self.files[u["file"]]))}</span></li>'
-                    for u in us)
-                out.append(f'<li class="qi group"><details><summary>{esc(head)}</summary>'
-                           f'<ul class="qunits">{rows}</ul></details></li>')
-            out.append("</ol>")
-        if folded:
-            out.append(f'<p class="folded">{esc(Q["folded"].format(k=folded))}</p>')
+            out.append(f'<h2>{esc(Q["groups"])}</h2>')
+        for i, (head, ids) in enumerate(folds):
+            if rest and i == len(folds) - 1:
+                out.append(f'<h2>{esc(Q["rest"])}</h2>')
+            files = [fi for fi in self.order if fi not in placed and
+                     any(u["id"] in ids for u in self.units_of[fi])]
+            placed |= set(files)
+            out.append(f'<details class="qfold"><summary>{esc(head)}</summary>'
+                       + "".join(self.card(fi) for fi in files) + "</details>")
         out.append("</section>")
         return "".join(out)
 
@@ -2152,7 +2157,7 @@ def unit_links(page, ids, limit=12):
 
 def render(meta, files, units, notes, drift, run_dir, reviews=None):
     """The page. With `reviews` (the triage files), it opens on the queue — what is worth a
-    look — with the whole diff folded under it; without, it is the whole diff alone."""
+    look — whose folds open as the files' cards; without, it is the whole diff alone."""
     page = Page(files, units, notes)
     L = page.L
     flagged = [n for n in notes["notes"] if n.get("kind")]
@@ -2230,14 +2235,10 @@ def render(meta, files, units, notes, drift, run_dir, reviews=None):
               f'<span><i class="sw s-loose"></i>{esc(lg["loose"])}</span></div>')
     # The file list scrolls away with the page: on a big change it is dozens of rows. Only the
     # one-line view toggle and legend stay pinned.
-    diff = [f'<nav class="files-nav" aria-label="{esc(L["files_nav"])}">{page.nav()}</nav>',
-            f'<div class="toolbar"><div class="controls">{seg}{legend}</div></div>',
-            "<main>" + "".join(page.card(fi) for fi in page.order) + "</main>"]
-    if reviews is not None:  # under the queue, every change, one click away on the same page
-        whole = L["q"]["whole"].format(f=len(page.order), t=len(units))
-        diff[0] = f'<details class="whole"><summary>{esc(whole)}</summary>' + diff[0]
-        diff[-1] += "</details>"
-    out += diff
+    if reviews is None:  # with a queue, the files' cards are inside its folds
+        out.append(f'<nav class="files-nav" aria-label="{esc(L["files_nav"])}">{page.nav()}</nav>')
+        out.append(f'<div class="toolbar"><div class="controls">{seg}{legend}</div></div>')
+        out.append("<main>" + "".join(page.card(fi) for fi in page.order) + "</main>")
 
     foot = [f'<span>{esc(L["snapshot"].format(dir=run_dir))}</span>']
     if meta.get("skipped"):
@@ -2332,7 +2333,7 @@ def build(run_dir, open_page, whole=False):
         suspects, reasons = queue(units, notes, reviews)
         risky, groups = worth_a_look(units, suspects, reasons)
         flagged = sum(len(v) for v in groups.values())
-        grouped = "".join(f" · {len(v)} flagged {k} (one line)" for k, v in groups.items())
+        grouped = "".join(f" · {len(v)} flagged {k} (folded)" for k, v in groups.items())
         print(f"queue: {len(suspects)} suspected · {len(risky)} worth a look{grouped} · "
               f"{len(units) - len(suspects) - len(risky) - flagged} folded "
               f"(reviewers: {', '.join(r['name'] for r in reviews)})")

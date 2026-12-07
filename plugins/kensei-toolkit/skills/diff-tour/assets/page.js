@@ -20,7 +20,8 @@ if(d.getBoundingClientRect().top<(bar?bar.offsetHeight:0))d.scrollIntoView({bloc
 document.addEventListener("click",function(e){var a=e.target.closest("a[data-unit]");if(!a)return;
 var sel='[data-unit="'+a.getAttribute("data-unit")+'"]';
 var t=document.querySelector("table."+root.getAttribute("data-view")+" "+sel)||
-document.querySelector("table.solo "+sel)||document.querySelector(".prelude"+sel);
+document.querySelector(".prelude"+sel)||document.getElementById("q-"+a.getAttribute("data-unit"))||
+document.querySelector("table.solo "+sel);
 if(!t)return;e.preventDefault();for(var d=t.closest("details");d;d=d.parentElement&&d.parentElement.closest("details"))d.open=true;fit();
 t.scrollIntoView({block:"center"});});
 function lines(html){var out=[],open=[],cur="",re=/<span[^>]*>|<\/span>|\n|[^<\n]+/g,m;
