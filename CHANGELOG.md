@@ -3,6 +3,20 @@
 Versions are per plugin and live in each plugin's `.claude-plugin/plugin.json`. Release tags are
 `<plugin>--v<version>` (`claude plugin tag`).
 
+## kensei-toolkit 2.8.0 — 2026-12-08
+
+### ticket
+- the guard reads a status change through a tracker's REST API: a `curl` to the task's own URL
+  whose literal JSON body holds only status keys (ClickUp `PUT /api/v2/task/<id>`
+  `{"status": …}`, Jira `POST /issue/<key>/transitions`, GitHub `PATCH …/issues/<n>`
+  `{"state": …}`, YouTrack `POST /api/issues/<id>`) is a status change of that task, granted by
+  a typed `/ticket <task>`, a status command or a `[status]` option like an MCP call. Anything
+  more in the request stays a tracker write.
+- each picked option carrying `[status]` covers one status change: «in progress [status]»
+  picked in three questions is three changes, not one.
+- a task waiting on another (a blocker still to do) is moved to in progress all the same when
+  `/ticket` takes it; the start line names the blocker.
+
 ## kensei-toolkit 2.7.0 — 2026-12-07
 
 ### diff-tour

@@ -219,7 +219,11 @@ ahead, or the user asks). Offer «Перенести на <new base> и пере
 ### 6. On a status change
 
 Requires the status vocabulary from Step 2 **and** `tracker_channel` `mcp` or `cli` — never the
-browser; otherwise the user changes it. One update call whose only field is the status. Map the
+browser; otherwise the user changes it. One update call whose only field is the status — through
+a REST API a single `curl` to the task's own URL with a literal JSON body holding nothing but the
+status (ClickUp `curl -X PUT https://api.clickup.com/api/v2/task/<id> -H … -d '{"status": "<name>"}'`,
+Jira `POST …/issue/<key>/transitions` with `{"transition": {"id": "<id>"}}`); the guard reads that
+as a status change of the task, anything more as a tracker write it refuses. Map the
 user's words onto the vocabulary; no clear match or several → ask with the real names.
 `status_map:` in project rules may name the target, never a guess. Offer the review status only
 for `accepted`; other outcomes keep the status unless the user orders otherwise — a task SKILL.md

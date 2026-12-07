@@ -172,8 +172,9 @@ on — right after saving `00-ticket.md`, before Step 3. Skip it when the invoca
 project rules, else the one vocabulary status that plainly means work has started ("in
 progress", «в работе», "doing"); none or several → leave the status. Move only forward: only
 from a status where work has not started (to do, open, backlog, new); one already in progress,
-in review or done stays. One update call whose only field is the status, for the task the
-invocation names. Record `status_start: <from> → <to>` (or `skipped: <reason>`) in `RUN.md` and
+in review or done stays. A task waiting on another (a blocker, a dependency still to do) is
+moved all the same — the user started it — and the line names the blocker. One update call whose
+only field is the status, for the task the invocation names (through a REST API: publish.md 12.6). Record `status_start: <from> → <to>` (or `skipped: <reason>`) in `RUN.md` and
 mention it in one line at Step 5. A guard refusal is not retried and not asked about: the line
 says the status stayed.
 
@@ -346,7 +347,7 @@ tracker, comments, releases, repositories, mail/chat/calendar sends — unless, 
   merge only), `[force-push]` (incl. any push to a base branch or a remote branch delete),
   `[reset]` (any other history write, discarding changes, `worktree remove --force`, and a local
   branch delete), `[delete-branch]` (a local branch delete only — no reset, clean or worktree
-  remove), `[status]` (one status change), `[tracker-edit]` (other fields, a PR description),
+  remove), `[status]` (one status change per picked option), `[tracker-edit]` (other fields, a PR description),
   `[create-task]`, `[delete-task]`, `[delete-comment]`, `[send]` (one message or event),
   `[publish]` (the release, repo or gist the label names), `[repo-admin]` (the one change the label
   names). An option doing two things carries both («Схлопнуть в один коммит [reset] [commit]»);

@@ -67,9 +67,12 @@ Blocks, in code, what the skill may only do on the user's explicit command:
                --force
   status       a change of the status field only: an MCP update, transition or close / reopen
                tool whose only changed key is the status (state, transition), gh issue close /
-               reopen. A typed command that names tasks covers exactly those tasks, each once
+               reopen, a curl to the task's own REST URL whose literal JSON body holds only
+               status keys (ClickUp PUT /api/v2/task/<id>, Jira POST /issue/<key>/transitions,
+               GitHub PATCH /repos/<o>/<r>/issues/<n>, YouTrack POST /api/issues/<id>). A typed command that names tasks covers exactly those tasks, each once
                (the call's task id, issue number or key matched against the ids and link
-               segments typed); naming none, or an option's [status], covers one change; a typed
+               segments typed); naming none covers one change, and each picked option carrying
+               [status] one more (three questions answered «in progress [status]» are three); a typed
                /ticket <task> covers one change of that task
   create-task  creating a task / issue (clickup_create_task, create_issue, gh issue create, an
                operator create on a task model); one command covers the whole batch
@@ -1132,11 +1135,11 @@ def read_authorization(transcript_path, cwd):
     said_push = bool(text and (PUSH_WORD.search(text) or NO_PUSH_ARGS.search(text)))
     approved, used, unseen = set(), set(), set()
     # status grants: the tasks a typed status command named, each changed once; or, when it
-    # named none (or an option carried [status]), one change of any task
-    refs, open_status = set(), False
+    # named none, one change of any task — and one more for each picked option carrying [status]
+    refs, open_status = set(), 0
     if "status" in typed:
         refs = status_refs(text)
-        open_status = not refs
+        open_status = 0 if refs else 1
     # a typed /ticket <task> takes that task into work: one status change of it
     refs |= (ticket_start(raw_text(human)) or set()) if human else set()
     shown =unprefix(normalize_comment("\n".join(
@@ -1148,7 +1151,7 @@ def read_authorization(transcript_path, cwd):
             said_push = said_push or bool(PUSH_WORD.search(queued_text)
                                           or NO_PUSH_ARGS.search(queued_text))
             if revokes(queued_text):  # it voids every command so far and grants nothing itself
-                actions, approved, typed, refs, open_status = set(), set(), set(), set(), False
+                actions, approved, typed, refs, open_status = set(), set(), set(), set(), 0
                 continue
             granted = commit_command(raw_text(entry))
             if granted is None:
@@ -1158,7 +1161,7 @@ def read_authorization(transcript_path, cwd):
             if "status" in granted:  # adds to what the earlier message named
                 named = status_refs(queued_text)
                 refs |= named
-                open_status = open_status or not named
+                open_status = max(open_status, 0 if named else 1)
             actions |= granted
             typed |= granted
             continue
@@ -1171,7 +1174,7 @@ def read_authorization(transcript_path, cwd):
                     if b.get("name") == "Skill" and re.search(
                             r"(?:^|:)ticket$", str(inp.get("skill", ""))):
                         actions -= typed  # the model invoked /ticket: earlier typing is void
-                        refs, open_status = set(), False  # a typed /ticket's start status too
+                        refs, open_status = set(), 0  # a typed /ticket's start status too
                         typed = set()
                     elif b.get("name") == "Skill" and str(inp.get("skill", "")) == \
                             "kensei-toolkit:commit" and "commit" in typed and not skill_push \
@@ -1197,7 +1200,7 @@ def read_authorization(transcript_path, cwd):
                             if hit:
                                 refs.discard(hit)  # that named task is done
                             else:
-                                open_status = False
+                                open_status = max(0, open_status - 1)
                         elif item[0] in CONSUMED_BY_USE:
                             actions.discard(item[0])
                         elif item[0] == "base-sync" and "merge-local" not in actions:
@@ -1208,8 +1211,8 @@ def read_authorization(transcript_path, cwd):
                                 approved.discard(normalize_comment(t))
             answer = entry.get("toolUseResult")
             if isinstance(answer, dict) and isinstance(answer.get("answers"), dict):
-                granted, ok, missed = read_answers(answer, shown)
-                open_status = open_status or "status" in granted
+                granted, ok, missed, picks = read_answers(answer, shown)
+                open_status += picks  # «in progress [status]» picked for three tasks: three
                 actions |= granted
                 approved |= ok
                 unseen |= missed
@@ -1221,13 +1224,15 @@ def read_authorization(transcript_path, cwd):
     return text, actions, approved, used, unseen, (failure if human is None else None)
 
 
-STATUS_LEFT = None  # (task refs a status command named and not yet changed, one open change)
+STATUS_LEFT = None  # (task refs a status command named and not yet changed, open changes left)
 
 
 def read_answers(result, shown):
+    """(granted actions, approved comment texts, comment texts not shown, status picks): the
+    last is how many picked options carry [status] — each covers one status change."""
     if result.get("afkTimeoutMs") or result.get("followUp"):
-        return set(), set(), set()
-    granted, approved, unseen = set(), set(), set()
+        return set(), set(), set(), 0
+    granted, approved, unseen, status_picks = set(), set(), set(), 0
     questions = {q.get("question"): q for q in result.get("questions") or [] if isinstance(q, dict)}
     annotations = result.get("annotations") if isinstance(result.get("annotations"), dict) else {}
     for question, answer in result["answers"].items():
@@ -1249,6 +1254,7 @@ def read_answers(result, shown):
             for tag in TAG_RE.findall(pick):
                 tag = tag.lower()
                 if tag in TAGS:
+                    status_picks += TAGS[tag] == "status"
                     granted.add(TAGS[tag])
                     granted |= TAG_ALSO.get(tag, set())
                     continue
@@ -1266,7 +1272,7 @@ def read_answers(result, shown):
                     or (bool(norm) and unprefix(norm) in shown)
                 if previews.count(norm) == 1:
                     (approved if displayed else unseen).add(norm)
-    return granted, approved, unseen
+    return granted, approved, unseen, status_picks
 
 
 # --- what the tool call would do ----------------------------------------------------------
@@ -2809,7 +2815,52 @@ def classify_http(prog, args, cwd=None):
         return http_graphql(prog, args, cwd)
     if any(re.search(r"/comments?\b", u) for u in urls):
         return [("comment", f"{prog} to a tracker comment API", None)]
+    status = http_status(prog, args, urls, cwd)
+    if status:
+        return status
     return [("tracker", f"{prog} to a tracker API")]
+
+
+# a task's own REST resource, whose id the status call changes: ClickUp /api/v2/task/<id>, Jira
+# /rest/api/<n>/issue/<key>/transitions, GitHub /repos/<o>/<r>/issues/<n>, YouTrack
+# /api/issues/<id>
+REST_TASK = re.compile(r"(?:/api/v2/task/(?P<cu>[\w-]+)/?|/rest/api/\d+/issue/(?P<jira>[\w-]+)"
+                       r"/transitions/?|/repos/[\w.-]+/[\w.-]+/issues/(?P<gh>\d+)/?|"
+                       r"/api/issues/(?P<yt>[\w-]+)/?)(?:[?#]|$)", re.I)
+
+
+def http_status(prog, args, urls, cwd):
+    """A curl call that changes only a task's status through its tracker's REST API —
+    `curl -X PUT https://api.clickup.com/api/v2/task/<id> -d '{"status": "in progress"}'`, a Jira
+    transition, a GitHub issue `{"state": "closed"}` — is a status change of that task, as the
+    same change through an MCP tool is. One task URL, a literal JSON body (inline or a readable
+    @file) whose every key is a status key; anything else stays a tracker write."""
+    if prog != "curl" or len(urls) != 1:
+        return []
+    m = REST_TASK.search(re.sub(r"^[a-z]+://[^/]+", "", urls[0], flags=re.I))
+    if not m:
+        return []
+    method = ""
+    for j, a in enumerate(args):
+        mm = re.match(r"^(?:-X|--request)(?:=)?(\w*)$", a)
+        if mm:
+            method = (mm.group(1) or (args[j + 1] if j + 1 < len(args) else "")).upper()
+    if any(re.match(r"^(?:-F|--form|-T|--upload-file|-G|--get)", a) for a in args):
+        return []
+    bodies, unread = http_bodies(prog, args, cwd)
+    if unread or len(bodies) != 1:
+        return []
+    try:
+        data = json.loads(bodies[0])
+    except ValueError:
+        return []
+    if not isinstance(data, dict) or not data or not set(data) <= STATUS_KEYS:
+        return []
+    expected = {"cu": {"PUT"}, "jira": {"POST", ""}, "gh": {"PATCH"}, "yt": {"POST", ""}}
+    key = next(k for k, v in m.groupdict().items() if v)
+    if method not in expected[key]:
+        return []
+    return [("status", f"{prog} to a tracker status API", [m.group(key)])]
 
 
 def http_graphql(prog, args, cwd):
@@ -2818,6 +2869,28 @@ def http_graphql(prog, args, cwd):
     command (curl -d/--data*/--json, wget --post-data/--body-data, httpie `query=…`) or from its
     `@file`; anything else is opaque."""
     where = f"{prog} to a GraphQL API"
+    bodies, unread = http_bodies(prog, args, cwd)
+    if prog not in {"curl", "wget"}:  # httpie: query=… items; anything else is not read
+        query = [a.split("=", 1)[1] for a in args if a.startswith("query=")]
+        bodies = [json.dumps({"query": q}) for q in query]
+    queries, variables = [], None
+    for body in bodies:
+        try:
+            data = json.loads(body)
+        except ValueError:
+            data = None
+        if isinstance(data, dict) and isinstance(data.get("query"), str):
+            queries.append(data["query"])
+            variables = data.get("variables") if variables is None else variables
+        else:
+            unread.append("a request body that is not literal JSON with a query")
+    return graphql_classes(where, queries, {}, variables, cwd, unread)
+
+
+def http_bodies(prog, args, cwd):
+    """(bodies, unread): the request bodies a curl or wget call sends, as text — given inline
+    (curl -d/--data*/--json, wget --post-data/--body-data) or as a readable `@file`
+    (--post-file / --body-file) — and what could not be read (a missing file, a form, an upload)."""
     bodies, unread = [], []
     if prog in {"curl", "wget"}:
         names = r"-d|--data|--data-raw|--data-binary|--data-ascii|--data-urlencode|--json" \
@@ -2845,21 +2918,7 @@ def http_graphql(prog, args, cwd):
             elif prog == "curl" and re.match(r"^(?:-F|--form|-T|--upload-file)", a):
                 unread.append(f"`{a}`")
             j += 1
-    else:  # httpie: query=… items; anything else is not read
-        query = [a.split("=", 1)[1] for a in args if a.startswith("query=")]
-        bodies = [json.dumps({"query": q}) for q in query]
-    queries, variables = [], None
-    for body in bodies:
-        try:
-            data = json.loads(body)
-        except ValueError:
-            data = None
-        if isinstance(data, dict) and isinstance(data.get("query"), str):
-            queries.append(data["query"])
-            variables = data.get("variables") if variables is None else variables
-        else:
-            unread.append("a request body that is not literal JSON with a query")
-    return graphql_classes(where, queries, {}, variables, cwd, unread)
+    return bodies, unread
 
 
 MCP_ADMIN_WORDS = [

@@ -2192,6 +2192,50 @@ class Release201ReviewTest(unittest.TestCase):
         both = [invocation("86abc1 в работу"), assistant()]
         self.assertIsNotNone(run_hook(*upd("86abc1"), flat(both, call(*upd("86abc1")))))
 
+    def test_each_status_pick_is_one_change(self):
+        """«in progress [status]» picked in three questions is three changes, not one."""
+        upd = lambda tid: ("mcp__clickup__clickup_update_task", {"task_id": tid, "status": "x"})
+        opts = [("in progress [status]", None), ("Ничего", None)]
+        picks = flat(human("разбери задачи"), assistant(),
+                     *[answer(f"Задача {t}?", opts, "in progress [status]") for t in "abc"])
+        done = picks
+        for tid in ("86aaa1", "86bbb2", "86ccc3"):
+            self.assertIsNone(run_hook(*upd(tid), done), tid)
+            done = flat(done, call(*upd(tid)))
+        self.assertIsNotNone(run_hook(*upd("86ddd4"), done))
+        # one multiSelect question with two picks is two changes
+        multi = flat(human("разбери задачи"), assistant(),
+                     answer("Что?", [("86aaa1 в работу [status]", None),
+                                     ("86bbb2 в работу [status]", None)],
+                            "86aaa1 в работу [status], 86bbb2 в работу [status]", multi=True))
+        once = flat(multi, call(*upd("86aaa1")))
+        self.assertIsNone(run_hook(*upd("86bbb2"), once))
+        self.assertIsNotNone(run_hook(*upd("86ccc3"), flat(once, call(*upd("86bbb2")))))
+
+    def test_status_through_a_rest_api(self):
+        """curl that changes only the status through the tracker's REST API is a status change of
+        that task, as the same change through an MCP tool is."""
+        put = lambda tid, body='{"status":"in progress"}': bash(
+            f'curl -s -X PUT "https://api.clickup.com/api/v2/task/{tid}?custom_task_ids=false" '
+            '-H "Authorization: $(cat ~/.config/clickup/token)" '
+            f"-H 'Content-Type: application/json' -d '{body}'")
+        start = [invocation("https://app.clickup.com/t/1amkccgdqaf fix"), assistant()]
+        self.assertIsNone(run_hook(*put("1amkccgdqaf"), start))
+        self.assertIn("named", run_hook(*put("1amkccgdqce"), start))
+        self.assertIsNotNone(run_hook(*put("1amkccgdqaf"), flat(start, call(*put("1amkccgdqaf")))))
+        # other fields, another method or an unreadable body stay a tracker write
+        self.assertIsNotNone(run_hook(*put("1amkccgdqaf", '{"status":"x","name":"y"}'), start))
+        self.assertIsNotNone(run_hook(*bash(
+            "curl -X PUT https://api.clickup.com/api/v2/task/1amkccgdqaf -d @/missing.json"), start))
+        # typed commands, as through MCP
+        self.assertIsNone(run_hook(*put("1amkccgdqaf"), [human("переведи в работу")]))
+        self.assertIsNone(run_hook(*put("1amkccgdqaf"), [human("переведи 1amkccgdqaf в ревью")]))
+        self.assertIsNotNone(run_hook(*put("1amkccgdqaf"), [human("продолжай")]))
+        jira = bash("curl -X POST https://acme.atlassian.net/rest/api/3/issue/PW-12/transitions "
+                    "-H 'Content-Type: application/json' -d '{\"transition\":{\"id\":\"31\"}}'")
+        self.assertIsNone(run_hook(*jira, [human("переведи PW-12 в ревью")]))
+        self.assertIn("named", run_hook(*jira, [human("переведи PW-13 в ревью")]))
+
     def test_queued_status_command_adds_tasks(self):
         upd = lambda tid: ("mcp__clickup__clickup_update_task", {"task_id": tid, "status": "review"})
         first = flat(human("переведи 86abc1 и 86abc2 и 86abc3 в ревью"), call(*upd("86abc1")),
