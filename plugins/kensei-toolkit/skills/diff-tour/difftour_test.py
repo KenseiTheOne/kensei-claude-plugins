@@ -995,9 +995,12 @@ class Triage(unittest.TestCase):
         self.assertNotIn("data-unit=\"h1\"><td", q)  # code copies are not link targets
         self.assertNotIn('<tr class="hunk"', q)
         html = page(self.run_dir)
-        self.assertIn('data-mode="queue" aria-pressed="true"', html)
-        self.assertIn(difftour.QUEUE_JS, html)
-        self.assertIn("<main>", html)  # the whole diff is still there
+        self.assertNotIn("data-mode", html)  # no switch: one page
+        # the whole diff is on the page, folded under the queue
+        self.assertIn('<details class="whole"><summary>Whole diff — 4 files, 4 units</summary>'
+                      '<nav class="files-nav"', html)
+        self.assertLess(html.index('<section class="queue">'), html.index('class="whole"'))
+        self.assertIn("<main>", html.split('class="whole"')[1])
 
     def test_queue_code_is_open(self):
         # The queue is what the user came to read: the code shows without a click.
@@ -1008,6 +1011,33 @@ class Triage(unittest.TestCase):
         q = self.queue()
         self.assertIn('<details class="qcode" open>', q)
         self.assertNotIn('<details class="qcode">', q)
+
+    def test_same_author_flag_is_one_line(self):
+        # units raised by nothing but the same author flag are one folded line from three on;
+        # one that a reviewer also raised stays on its own
+        r = repo({f"{n}.png.meta": "a\n" for n in "abcde"})
+        for n in "abcde":
+            write(r, f"{n}.png.meta", "b\n")
+        run_dir, _ = collect(r)
+        with open(os.path.join(run_dir, "notes.json"), "w", encoding="utf-8") as fh:
+            json.dump({"title": "t", "lede": "l", "notes": [
+                {"unit": f"h{i}", "source": "session", "kind": "stray", "text": "x"}
+                for i in range(1, 6)]}, fh)
+        triage(run_dir, "1", suspects=[], risks=[{"unit": "h1", "check": "why here?"}])
+        triage(run_dir, "2", suspects=[], risks=[])
+        code, out, err = run(run_dir, "build", run_dir)
+        self.assertEqual(code, 0, err)
+        self.assertIn("queue: 0 suspected · 1 worth a look · 4 flagged stray (one line) · "
+                      "0 folded", out)
+        q = page(run_dir).split('<section class="queue">')[1].split("</section>")[0]
+        self.assertEqual(q.count('<li class="qi risk">'), 1)
+        self.assertEqual(q.count('<li class="qi group">'), 1)
+        self.assertIn("<summary>Stray change — 4 units</summary>", q)
+        group = q.split('<li class="qi group">')[1]
+        for i in range(2, 6):
+            self.assertIn(f'data-unit="h{i}"', group)
+        self.assertNotIn('data-unit="h1"', group)
+        self.assertIn("4 flagged by the author, as one line each", q)
 
     def test_what_nobody_raised_is_folded(self):
         with open(os.path.join(self.run_dir, "notes.json"), "w", encoding="utf-8") as fh:

@@ -8,8 +8,8 @@ Not loaded by the skill; `SKILL.md` is what the model reads.
   the page).
 - `assets/` — the page itself: `page.html` (document shell with `$lang`, `$title`, `$style`,
   `$body`, `$highlight`, `$script`), `page.css` (light theme; `%DARK%` marks where the tokens of
-  `dark.css` go), `page.js` (view switch, unit links, per-line highlighting); `queue.css` and
-  `queue.js` (the queue and the queue / whole diff switch) are added only when there is a queue.
+  `dark.css` go), `page.js` (view switch, unit links, per-line highlighting); `queue.css` (the queue,
+  and the whole diff folded under it) is added only when there is a queue.
 - `triage.md` — the brief the fresh reviewers follow.
 - `difftour_test.py` — run `python3 difftour_test.py`. `testdata/golden-*.html` pins the page
   for a fixed input byte for byte; after an intended change to the page, regenerate them with

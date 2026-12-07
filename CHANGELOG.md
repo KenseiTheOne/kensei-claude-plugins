@@ -3,6 +3,15 @@
 Versions are per plugin and live in each plugin's `.claude-plugin/plugin.json`. Release tags are
 `<plugin>--v<version>` (`claude plugin tag`).
 
+## kensei-toolkit 2.7.0 — 2026-12-07
+
+### diff-tour
+- the whole diff is on the same page as the queue, folded under one line below it: the queue /
+  whole diff switch is gone. A unit link in the queue opens the fold and scrolls to the unit.
+- three or more units raised by nothing but the same author flag (seventy re-imported textures
+  marked "stray") are one folded queue line listing them, not one item each. Nothing leaves the
+  queue; `build` prints them as `N flagged <flag> (one line)`.
+
 ## kensei-toolkit 2.6.0 — 2026-12-01
 
 ### ticket

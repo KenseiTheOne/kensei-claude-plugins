@@ -14,14 +14,14 @@ function(){show(b.getAttribute("data-view"),true);});});
 var bar=document.querySelector(".toolbar");
 function fit(){if(bar)root.style.setProperty("--tb",bar.offsetHeight+"px");}
 fit();window.addEventListener("resize",fit);
-document.addEventListener("toggle",function(e){var d=e.target;
+document.addEventListener("toggle",function(e){var d=e.target;if(d.classList&&d.classList.contains("whole"))fit();
 if(d.open||!d.classList||!d.classList.contains("file"))return;
 if(d.getBoundingClientRect().top<(bar?bar.offsetHeight:0))d.scrollIntoView({block:"start"});},true);
 document.addEventListener("click",function(e){var a=e.target.closest("a[data-unit]");if(!a)return;
 var sel='[data-unit="'+a.getAttribute("data-unit")+'"]';
 var t=document.querySelector("table."+root.getAttribute("data-view")+" "+sel)||
 document.querySelector("table.solo "+sel)||document.querySelector(".prelude"+sel);
-if(!t)return;e.preventDefault();var d=t.closest("details");if(d)d.open=true;
+if(!t)return;e.preventDefault();for(var d=t.closest("details");d;d=d.parentElement&&d.parentElement.closest("details"))d.open=true;fit();
 t.scrollIntoView({block:"center"});});
 function lines(html){var out=[],open=[],cur="",re=/<span[^>]*>|<\/span>|\n|[^<\n]+/g,m;
 while((m=re.exec(html))){var t=m[0];
