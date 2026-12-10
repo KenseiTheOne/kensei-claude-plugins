@@ -3,6 +3,30 @@
 Versions are per plugin and live in each plugin's `.claude-plugin/plugin.json`. Release tags are
 `<plugin>--v<version>` (`claude plugin tag`).
 
+## kensei-toolkit 2.10.0 — 2026-12-10
+
+### ticket
+- the guard stands down once the run is finished: the main session appends `step: done` to
+  RUN.md at the end of Step 12, and from the user's next typed message on only tamper and opaque
+  writes are refused. A subagent can no longer write any RUN.md; a `done` written by a call the
+  guard had to refuse in the same turn, or planted for another run, does not count.
+- a bare consent («да», «удаляй», «принимаю», "ok") grants what the assistant's final sentence
+  offered — a question with a proposing verb («Запушить в main?», "Should I push?") or a line
+  «Готово по команде: коммит · пуш». An alternative («или», "or"), a remark after the offer or a
+  noun inside another question grants nothing; a status offer covers only the tasks it names.
+- a command lives until it is carried out: up to three later typed messages that neither revoke
+  nor mention gated actions carry it over. A message answering a question about a gated action
+  («не, давай потом») replaces it.
+- branch deletes, worktree removals and commits may act on several objects in one call; other
+  actions stay one per call. A `git branch -d` that git refused leaves the grant open.
+- new tags `[push-main]` (a push to a base branch that rewrites nothing) and `[remove-worktree]`;
+  `[force-push]` and `[reset]` still cover them. «запушь в мейн», «залей в мейн», a typed
+  `git push origin main` and `/commit main` grant `push-main`, not a force push.
+  `remote.<r>.mirror` makes a plain push a force push.
+- «поставь тег баг», «можешь тег … поставить», "add the bug tag" grant a tag edit of the task
+  only (`tracker-tag`, covered by `[tracker-edit]`); tags in code, UI, logs or git do not count.
+- «удали ворктри» and «удали ветки» are commands.
+
 ## kensei-toolkit 2.9.0 — 2026-12-08
 
 ### diff-tour

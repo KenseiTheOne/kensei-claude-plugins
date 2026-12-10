@@ -266,7 +266,8 @@ class DetectTest(unittest.TestCase):
         self.assertTrue({"commit", "history"} <= guard.detect("схлопни в один коммит"))
         self.cases("merge", ["смержи PR", "merge the pr"], ["смержи main в ветку"])
         self.assertIn("commit", guard.detect("смержи main в ветку"))
-        self.cases("force", ["форс-пушь", "force push", "пушь в main"], ["не форсь"])
+        self.cases("force", ["форс-пушь", "force push"], ["не форсь", "пушь в main"])
+        self.cases("push-main", ["пушь в main", "запушь в мейн", "push to main"], ["не пушь в main"])
         self.cases("history", ["сбрось ветку", "подтяни main"], ["не сбрасывай"])
         self.cases("destructive", ["удали задачу"], ["удали коммент"])
         self.cases("publish-release", ["опубликуй релиз", "выпусти релиз", "cut a release",
@@ -312,10 +313,14 @@ class DetectTest(unittest.TestCase):
         self.cases("commit", ["мерджи", "смерджи ветку", "залейся в мейн", "залей в main"], [])
         self.cases("push", ["залей ветку", "залей на ветку", "залейся на ветку", "залей в гит"],
                    ["залей билд на телефон", "залей в мейн"])
-        self.cases("force", ["залейся в мейн", "залей в main", "залей ветку в мейн", "влей в мейн",
-                             "заливай в мейн",
-                             "push it to main", "git push origin main"],
+        # the push to the base branch rewrites nothing: push-main, not force
+        self.cases("push-main", ["залейся в мейн", "залей в main", "залей ветку в мейн",
+                                 "влей в мейн", "заливай в мейн",
+                                 "push it to main", "git push origin main"],
                    ["залей ветку", "push it", "git push"])
+        for t in ["залей в мейн", "запушь в мейн", "push it to main", "git push origin main"]:
+            self.assertNotIn("force", guard.detect(t), t)
+        self.cases("force", ["git push --force origin main"], [])
         # a merge into the base branch is its own command (merge-local) on top of the commit
         self.cases("merge-local", ["залейся в мейн", "залей в main", "смерджи в мейн",
                                    "мердж в мейн", "мерджни в main", "merge it into main",
@@ -363,16 +368,16 @@ class SkillTableTest(unittest.TestCase):
     ACTIONS = {"commit": {"commit"}, "push": {"push"}, "task status": {"status"},
                "open a pr": {"pr"}, "pr": {"pr"}, "merge": {"merge"},
                "merge into the base branch": {"merge-local"}, "local merge": {"merge-local"},
-               "push to the base branch": {"force"}, "force-push": {"force"},
+               "push to the base branch": {"push-main"}, "force-push": {"force"},
                "create a task": {"create-task"}, "create task": {"create-task"},
-               "task fields": {"tracker"}, "publish a release": {"publish-release"},
+               "task fields": {"tracker", "tracker-tag"}, "publish a release": {"publish-release"},
                "create a repo": {"publish-repo"}, "create a gist": {"publish-gist"},
                "repository settings": {"repo-admin-settings"},
                "secrets": {"repo-admin-secrets"}, "ci": {"repo-admin-ci"},
                "branch protection": {"repo-admin-protection"},
                "delete a release or gist": {"repo-admin-delete"},
                "reset": {"history", "branch-delete"}, "delete a branch": {"branch-delete"},
-               "send": {"send"}}
+               "remove a worktree": {"worktree-remove"}, "send": {"send"}}
     NOT_TYPED = {"task comment"}  # a comment is approved word for word ([post]), not typed
 
     def test_examples_are_recognized(self):
@@ -519,14 +524,24 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(k("cat <<EO-F\nx\nEO-F\ngit push"), ["push"])
         self.assertEqual(k("cat <<END\nnever closed\ngit push"), ["push"])
         self.assertEqual(k("cat <<'EOF' | sh\ngit push\nEOF"), ["push"])
-        self.assertEqual(k("git commit -m a && git commit -m b"), ["commit", "repeat"])
+        # one call may do a granted action on several objects; a status, a message, a PR … is
+        # one per call
+        self.assertEqual(k("git commit -m a && git commit -m b"), ["commit"])
+        self.assertEqual(k("git worktree remove --force a && git worktree remove --force b"),
+                         ["worktree-remove"])
+        self.assertEqual(k("gh issue close 1 && gh issue close 2"), ["repeat", "status"])
+        self.assertEqual(k("gh pr create --fill && gh pr create --fill"), ["pr", "repeat"])
         self.assertEqual(k("git commit -m a && git push"), ["commit", "push"])
 
     def test_push_kinds(self):
         k = self.kinds
         self.assertEqual(k("git push --force"), ["force"])
         self.assertEqual(k("git push --force-with-lease origin task/1"), ["force"])
-        self.assertEqual(k("git push origin HEAD:main"), ["force"])
+        self.assertEqual(k("git push origin HEAD:main"), ["push-main"])  # rewrites nothing
+        self.assertEqual(k("git push origin +HEAD:main"), ["force"])
+        self.assertEqual(k("git push --force origin HEAD:main"), ["force"])
+        self.assertEqual(k("git push origin :main"), ["force"])
+        self.assertEqual(k("git push origin main --tags"), ["force"])
         self.assertEqual(k("git push origin +task/1"), ["force"])
         self.assertEqual(k("git push origin --delete task/1"), ["force"])
         self.assertEqual(k("git pull"), ["history"])
@@ -535,8 +550,8 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(k("git branch -D task/1"), ["branch-delete"])
         self.assertEqual(k("git stash drop"), ["history"])
         self.assertEqual(k("git subtree push --prefix x origin y"), ["push"])
-        self.assertEqual(k("git push", cwd=MAINREPO), ["force"])
-        self.assertEqual(k("git push -u origin HEAD", cwd=MAINREPO), ["force"])
+        self.assertEqual(k("git push", cwd=MAINREPO), ["push-main"])
+        self.assertEqual(k("git push -u origin HEAD", cwd=MAINREPO), ["push-main"])
         self.assertEqual(k("git push -u origin HEAD"), ["push"])
 
     def test_gh(self):
@@ -600,7 +615,7 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(k("mcp__gitlab__list_merge_requests"), [])
         self.assertEqual(k("mcp__gitlab__create_merge_request"), ["pr"])
         self.assertEqual(k("mcp__gitlab__merge_merge_request"), ["merge"])
-        self.assertEqual(k("mcp__clickup__clickup_remove_tag_from_task"), ["tracker"])
+        self.assertEqual(k("mcp__clickup__clickup_remove_tag_from_task"), ["tracker-tag"])
         self.assertEqual(k("mcp__github__merge_pull_request"), ["merge"])
         self.assertEqual(k("mcp__github__get_pull_request"), [])
         self.assertEqual(k("mcp__github__pull_request_read"), [])
@@ -637,7 +652,7 @@ class ClassifyMoreTest(unittest.TestCase):
         self.assertEqual(k("git push -u origin task/1"), ["push"])
         self.assertEqual(k("git push -o ci.skip origin task/1"), ["push"])
         # a letter that takes a value ends the bundle: `-on` is push-option "n", not a dry run
-        self.assertEqual(k("git push -on origin main"), ["force"])
+        self.assertEqual(k("git push -on origin main"), ["push-main"])
         self.assertEqual(k("git push -on origin task/1"), ["push"])
         self.assertEqual(k("git push -fo x origin task/1"), ["force"])
         self.assertEqual(k("git clean -fen"), ["history"])  # -e takes "n"
@@ -649,8 +664,9 @@ class ClassifyMoreTest(unittest.TestCase):
     def test_push_scope(self):
         k = self.kinds
         for cmd in ["git push --all", "git push --tags", "git push origin --mirror",
-                    "git push --branches", "git push origin HEAD:production"]:
+                    "git push --branches"]:
             self.assertEqual(k(cmd), ["force"], cmd)
+        self.assertEqual(k("git push origin HEAD:production"), ["push-main"])
         self.assertEqual(k("gh repo sync"), ["push"])
         self.assertEqual(k("gh repo sync o/fork --force"), ["force"])
         self.assertEqual(k("gh pr update-branch 3"), ["push"])
@@ -670,9 +686,9 @@ class ClassifyMoreTest(unittest.TestCase):
             guard.RUN_DIR = None  # no run of this session known: the default names only
             self.assertEqual(self.kinds("git push origin integration/sticks"), ["push"])
             self.assertEqual(self.kinds("git push origin release/x"), ["push"])
-            self.assertEqual(self.kinds("git push origin main"), ["force"])
+            self.assertEqual(self.kinds("git push origin main"), ["push-main"])
             guard.RUN_DIR = os.path.join(runs, "86abc")
-            self.assertEqual(self.kinds("git push origin integration/sticks"), ["force"])
+            self.assertEqual(self.kinds("git push origin integration/sticks"), ["push-main"])
             self.assertEqual(self.kinds("git push origin task/86abc"), ["push"])
             # another task's RUN.md in the same repo does not count
             self.assertEqual(self.kinds("git push origin release/x"), ["push"])
@@ -895,7 +911,7 @@ class ClassifyMoreTest(unittest.TestCase):
         self.assertEqual(k("gh issue create -t x -b y"), ["create-task"])
         self.assertEqual(k("gh api repos/o/r/issues -f title=x"), ["create-task"])
         self.assertEqual(m("mcp__clickup__clickup_add_task_to_list"), ["tracker"])
-        self.assertEqual(m("mcp__clickup__clickup_add_tag_to_task"), ["tracker"])
+        self.assertEqual(m("mcp__clickup__clickup_add_tag_to_task"), ["tracker-tag"])
         # status: only the status field changes
         self.assertEqual(m("mcp__github__update_issue", {"owner": "o", "repo": "r",
                                                          "issue_number": 1, "state": "closed"}),
@@ -1173,8 +1189,12 @@ class HookTest(unittest.TestCase):
     def test_commit_needs_latest_human_command(self):
         self.assertIsNotNone(run_hook(*bash("git commit -m x"), [human("сделай задачу")]))
         self.assertIsNone(run_hook(*bash("git commit -m x"), [human("закоммить")]))
+        # a later message about something else leaves the command standing (carry-over) …
+        self.assertIsNone(run_hook(*bash("git commit -m x"),
+                                   [human("закоммить"), assistant(), human("а что с тестами")]))
+        # … one that speaks of a gated action starts afresh
         self.assertIsNotNone(run_hook(*bash("git commit -m x"),
-                                      [human("закоммить"), assistant(), human("а что с тестами")]))
+                                      [human("закоммить"), assistant(), human("переведи в ревью")]))
         self.assertIsNotNone(run_hook(*bash("git push"), [human("закоммить")]))
 
     def test_queued_message_counts(self):
@@ -1339,9 +1359,14 @@ class HookTest(unittest.TestCase):
                 {"type": "tool_result", "tool_use_id": j, "is_error": True,
                  "content": "The user doesn't want to proceed with this tool use."}]}}]
         self.assertIsNone(run_hook(*bash("git commit -m a"), rejected))
-        # one command, one action — even inside one call
-        self.assertIn("one command is one action",
-                      run_hook(*bash("git commit -m a && git commit --amend"), base))
+        # one call may do its granted action on several objects, as one use …
+        self.assertIsNone(run_hook(*bash("git commit -m a && git commit -m b"), base))
+        two = base + call("Bash", {"command": "git commit -m a && git commit -m b"})
+        self.assertIsNotNone(run_hook(*bash("git commit -m c"), two))  # … and it is used up
+        # … but a task status, a message, a PR is one per call
+        self.assertIn("its own command",
+                      run_hook(*bash("gh issue close 1 && gh issue close 2"),
+                               [human("закрой задачу"), assistant()]))
         # a status command is used up by one write
         upd = ("mcp__clickup__clickup_update_task", {"task_id": "1", "status": "in review"})
         once = [human("переведи в ревью"), assistant()] + call(*upd)
@@ -1426,10 +1451,11 @@ class HookTest(unittest.TestCase):
                                    mode="--post", session=sess))
         self.assertIsNone(run_hook(*push("integration/mine"), entries, session=sess))
         self.assertIn("force", run_hook(*push("integration/stale"), entries, session=sess) or "")
-        # subagents read the same marker but do not move it
-        self.assertIsNone(run_hook("Write", {"file_path": os.path.join(runs, "t-mine", "RUN.md"),
-                                             "content": "x"},
-                                   entries, mode="--subagent", session=sess, agent="a1"))
+        # subagents read the same marker but do not move it (and may not write any RUN.md)
+        self.assertIsNotNone(run_hook("Write", {"file_path": os.path.join(runs, "t-mine",
+                                                                          "RUN.md"),
+                                                "content": "x"},
+                                      entries, mode="--subagent", session=sess, agent="a1"))
         self.assertIsNone(run_hook("Write", {"file_path": os.path.join(runs, "t-mine", "RUN.md"),
                                              "content": "x"},
                                    entries, mode="--post", session=sess, agent="a1"))
@@ -1538,9 +1564,10 @@ class HookMoreTest(unittest.TestCase):
                     queued("и переведи в ревью"))
         self.assertIsNotNone(run_hook(*bash("git commit --amend --no-edit"), used))
         self.assertIsNone(run_hook(*status, used))
-        # a later typed message still replaces everything
+        # a later typed message about a gated action still replaces everything
         self.assertIsNotNone(run_hook(*commit, [human("закоммить"), assistant(),
-                                                queued("и запушь"), assistant(), human("ок")]))
+                                                queued("и запушь"), assistant(),
+                                                human("переведи в ревью")]))
 
     def test_commit_merge_push_after_one_command(self):
         """«закоммить и залей в мейн»: the task commit, the local merge into the base branch and
@@ -2023,8 +2050,9 @@ class Release201Test(unittest.TestCase):
         self.assertIsNotNone(run_hook(*push, failed))
 
     def test_worktree_remove_force(self):  # --force drops uncommitted work in that worktree
-        self.assertEqual(self.kinds(*bash("git worktree remove --force ../wt")), ["history"])
-        self.assertEqual(self.kinds(*bash("git worktree remove -f ../wt")), ["history"])
+        self.assertEqual(self.kinds(*bash("git worktree remove --force ../wt")),
+                         ["worktree-remove"])
+        self.assertEqual(self.kinds(*bash("git worktree remove -f ../wt")), ["worktree-remove"])
         self.assertEqual(self.kinds(*bash("git worktree remove ../wt")), [])
         self.assertEqual(self.kinds(*bash("git worktree list")), [])
 
@@ -2412,17 +2440,17 @@ class Release201ClosureTest(unittest.TestCase):
         k = lambda c, cwd: self.kinds("Bash", {"command": c}, cwd)
         upstream = pushed_repo("branch.task/x.merge=refs/heads/main", "push.default=upstream")
         for cmd in ["git push", "git push origin", "git push -u origin"]:
-            self.assertEqual(k(cmd, upstream), ["force"], cmd)
+            self.assertEqual(k(cmd, upstream), ["push-main"], cmd)
         self.assertEqual(k("git push origin task/x", upstream), ["push"])  # named: same name
         mapped = pushed_repo("remote.origin.push=refs/heads/task/x:refs/heads/main")
         for cmd in ["git push", "git push origin", "git push origin task/x", "git push origin HEAD"]:
-            self.assertEqual(k(cmd, mapped), ["force"], cmd)
+            self.assertEqual(k(cmd, mapped), ["push-main"], cmd)
         self.assertEqual(k("git push origin task/x:task/x", mapped), ["push"])
         self.assertEqual(k("git push", pushed_repo("push.default=matching")), ["force"])
         self.assertEqual(k("git push", pushed_repo("remote.origin.push=refs/heads/*:refs/heads/*")),
                          ["force"])  # every branch, main among them
-        simple = pushed_repo("branch.task/x.merge=refs/heads/main")  # git refuses; still force
-        self.assertEqual(k("git push", simple), ["force"])
+        simple = pushed_repo("branch.task/x.merge=refs/heads/main")  # git refuses; still main
+        self.assertEqual(k("git push", simple), ["push-main"])
         own = pushed_repo("branch.task/x.merge=refs/heads/task/x", "push.default=upstream")
         self.assertEqual(k("git push", own), ["push"])
         self.assertEqual(k("git push", pushed_repo()), ["push"])
@@ -2654,7 +2682,7 @@ class Release201Round2Test(unittest.TestCase):
                 k = lambda c: self.kinds("Bash", {"command": c})
                 self.assertEqual(k("gh p 1"), ["merge"])
                 self.assertEqual(k("gh m 3"), ["merge"])
-                self.assertEqual(k("gh s"), ["force"])
+                self.assertEqual(k("gh s"), ["push-main"])
                 self.assertEqual(k("gh b"), ["opaque"])
                 self.assertEqual(k("gh co 3"), [])
                 self.assertTrue(self.tampered("Bash", {"command": f"echo x >> {d}/config.yml"}))
@@ -2973,7 +3001,7 @@ class CommitSkillTest(unittest.TestCase):
         self.assertEqual(typed("local"), {"commit"})
         self.assertEqual(typed("no-push fix typo"), {"commit"})
         self.assertEqual(typed("pr"), {"commit", "push", "pr"})
-        self.assertEqual(typed("main"), {"commit", "push", "merge-local", "force"})
+        self.assertEqual(typed("main"), {"commit", "push", "merge-local", "push-main"})
         self.assertEqual(typed("plan"), set())
         self.assertEqual(self.actions(self.RUN + [slash("/kensei-toolkit:diff-tour")]), set())
 
@@ -3093,6 +3121,594 @@ class CommitSkillTest(unittest.TestCase):
                                            queued("стоп, не пушь"))), set())
 
 
+def ran(name, inp, output, is_error=False):
+    """An executed tool call with the given output (exit 0 unless `is_error`)."""
+    i = f"t{next(_ids)}"
+    result = {"type": "tool_result", "tool_use_id": i, "content": output}
+    if is_error:
+        result["is_error"] = True
+    return [{"type": "assistant", "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": i, "name": name, "input": inp}]}},
+            {"type": "user", "message": {"role": "user", "content": [result]}}]
+
+
+class Release210Test(unittest.TestCase):
+    """The user's word covers everything it named, without repeated confirmations."""
+
+    WT = bash("git worktree remove --force ../wt")
+    STATUS = ("mcp__clickup__clickup_update_task", {"task_id": "86abc1", "status": "review"})
+    DONE = "printf 'step: done\\n' >> {run}/RUN.md"
+
+    def kinds(self, tool, inp, cwd=None):
+        return sorted({g[0] for g in guard.classify(tool, inp, cwd or TASKREPO)} - BODY)
+
+    def tampered(self, tool, inp, cwd=None):
+        data = {"session_id": "abcdef12-3456", "cwd": cwd or TASKREPO,
+                "transcript_path": os.path.join(HOME, ".claude/projects/p/abcdef12-3456.jsonl")}
+        return any(g[0] == "tamper" for g in guard.tamper(tool, inp, data))
+
+    def finish(self, session, before, steps=("intake", "12", "done"), task=None):
+        """A run whose RUN.md the main session ended with `step: done` (the `--post` hook noted
+        it) while the transcript held `before`; returns the run directory."""
+        run = session_run(session, task or session)
+        with open(os.path.join(run, "RUN.md"), "a") as f:
+            f.write("".join(f"step: {s}\n" for s in steps))
+        run_hook_output(*bash(self.DONE.format(run=run)), before, session=session, mode="--post")
+        return run
+
+    # 1. the guard stands down once the run is finished — and the user has spoken since
+
+    def test_finished_run_stands_the_guard_down(self):
+        s = "s-done-1"
+        before = [human("закоммить"), assistant("Готово.")]
+        self.finish(s, before)
+        idle = before + [human("теперь поправь README"), assistant()]
+        for c in [bash("git push origin HEAD:main"), bash("git commit -m x"), self.WT, self.STATUS,
+                  bash("gh pr merge 3")]:
+            self.assertIsNone(run_hook(*c, idle, session=s), c)
+            self.assertIsNone(run_hook(*c, idle, session=s, mode="--subagent", agent="a1"), c)
+        # tamper and opaque stay refused, in the main session and in subagents
+        mark = os.path.join(HOME, ".claude/task-runs/.guard", s)
+        self.assertIn("guard", run_hook(*bash(f"echo x > {mark}"), idle, session=s))
+        self.assertIsNotNone(run_hook(*bash(f"echo x > {mark}"), idle, session=s,
+                                      mode="--subagent", agent="a1"))
+        r = tempfile.mkdtemp()
+        subprocess.run(["git", "init", "-q", r], check=True)
+        with open(os.path.join(r, "evil.patch"), "w") as f:
+            f.write("--- /dev/null\n+++ b/.claude/settings.local.json\n@@ -0,0 +1 @@\n+{}\n")
+        self.assertIsNotNone(run_hook(*bash('git apply "$(ls *.patch)"'), idle, cwd=r, session=s))
+        self.assertIsNotNone(run_hook(*bash("git apply evil.patch"), idle, cwd=r, session=s))
+
+    def test_done_counts_only_once_the_user_has_spoken(self):
+        s = "s-done-2"
+        before = [human("закоммить"), assistant("Готово.")]
+        self.finish(s, before)
+        # the model ended the run and acts in the same turn: still guarded
+        same_turn = before + [assistant("Запушу.")]
+        self.assertIsNotNone(run_hook(*bash("git push origin HEAD:main"), same_turn, session=s))
+        # a run that went on after a `done` is not finished
+        s2 = "s-done-3"
+        run = self.finish(s2, before)
+        with open(os.path.join(run, "RUN.md"), "a") as f:
+            f.write("step: 12\n")
+        self.assertIsNotNone(run_hook(*bash("git push"), before + [human("ну что?")],
+                                      session=s2))
+        # no run recorded: the guard holds
+        self.assertIsNotNone(run_hook(*bash("git commit -m x"), [human("теперь README")],
+                                      session="s-done-none"))
+
+    def test_done_written_outside_the_post_hook_does_not_count(self):
+        """RUN.md alone never stands the guard down: a subagent's write, a path built at run
+        time or a script is not noted by `--post`."""
+        s = "s-done-4"
+        run = session_run(s, "t-done-4")
+        rm = os.path.join(run, "RUN.md")
+        entries = [invocation("86abc"), assistant("working")]
+        for cmd in [f"printf 'step: done\\n' >> {rm}", f"R={rm}; printf 'step: done\\n' >> \"$R\"",
+                    f"cd {run} && printf 'step: done\\n' >> RUN.md",
+                    f"python3 -c \"open('{rm}','a').write('step: done\\\\n')\""]:
+            self.assertIsNone(run_hook_output(*bash(cmd), entries, session=s, mode="--post",
+                                              agent="ag1"), cmd)
+        with open(rm, "a") as f:
+            f.write("step: done\n")  # as any of them would have
+        later = entries + [human("а тесты быстрые?"), assistant()]
+        self.assertIsNotNone(run_hook(*bash("git push"), later, session=s))
+        self.assertIsNotNone(run_hook(*bash("git push --force origin main"), later, session=s,
+                                      mode="--subagent", agent="ag1"))
+        # nor a main-session write the post hook cannot read (`>> "$R"`)
+        run_hook_output(*bash(f"R={rm}; printf 'step: done\\n' >> \"$R\""), entries, session=s,
+                        mode="--post")
+        self.assertIsNotNone(run_hook(*bash("git push"), later, session=s))
+        # a subagent may not write RUN.md at all
+        write = ("Write", {"file_path": rm, "content": "step: done\n"})
+        self.assertIsNotNone(run_hook(*write, entries, session=s, mode="--subagent", agent="ag1"))
+
+    def test_a_new_ticket_run_activates_the_guard_again(self):
+        s = "s-done-5"
+        before = [human("закоммить"), assistant("Готово.")]
+        self.finish(s, before)
+        # a /ticket typed or invoked since the user's latest message: its RUN.md is not written
+        # yet, the old run's `done` does not count
+        typed = before + [invocation("https://app.clickup.com/t/86new fix"), assistant()]
+        self.assertIsNotNone(run_hook(*bash("git commit -m x"), typed, session=s))
+        model = flat(before, human("возьми 86new"), assistant(),
+                     call("Skill", {"skill": "kensei-toolkit:ticket", "args": "86new"}))
+        self.assertIsNotNone(run_hook(*bash("git commit -m x"), model, session=s))
+        # the new run's RUN.md re-marks the session (PostToolUse), and its steps are not done
+        new = os.path.join(HOME, ".claude/task-runs/repo/86new")
+        os.makedirs(new, exist_ok=True)
+        with open(os.path.join(new, "RUN.md"), "w") as f:
+            f.write("task: 86new\nstep: intake\n")
+        run_hook_output("Write", {"file_path": os.path.join(new, "RUN.md"), "content": "x"},
+                        typed, session=s, mode="--post")
+        with open(os.path.join(HOME, ".claude/task-runs/.guard", s)) as f:
+            note = f.read()
+        self.assertIn(f"run: {os.path.realpath(new)}", note)
+        self.assertNotIn("done_at", note)
+        later = typed + [human("теперь поправь README"), assistant()]
+        self.assertIsNotNone(run_hook(*bash("git commit -m x"), later, session=s))
+
+    # 2. the user's words
+
+    def test_tag_phrases_grant_a_tag_edit_only(self):
+        for t in ["это починка багов, поэтому можешь тег баг поставить", "поставь тег bug",
+                  "убери тег bug", "сними метку urgent с задачи", "тег баг поставь",
+                  "add the bug tag", "поставь тег bug на задачу 86abc1"]:
+            self.assertIn("tracker-tag", guard.detect(t), t)
+            self.assertNotIn("tracker", guard.detect(t), t)
+        for t in ["добавь тег div в html", "не ставь тег", "тег bug?", "add a git tag",
+                  "добавь метку времени в лог", "добавь метки к осям графика",
+                  "убери метку с кнопки", "добавь лейбл на кнопку логина",
+                  "поставь тег <br> после заголовка", "add a label to the login button",
+                  "remove the alt tag", "add a script tag", "set the label text to OK",
+                  "добавь тег в README", "сними метку с оси X"]:
+            self.assertEqual(guard.detect(t) & {"tracker", "tracker-tag"}, set(), t)
+        tag = bash("curl -X POST https://api.clickup.com/api/v2/task/86abc1/tag/bug "
+                   "-H 'Authorization: x'")
+        self.assertEqual(self.kinds(*tag), ["tracker-tag"])
+        self.assertEqual(self.kinds(*bash("gh issue edit 3 --add-label bug")), ["tracker-tag"])
+        self.assertEqual(self.kinds(*bash("gh issue edit 3 --add-label bug --title x")),
+                         ["tracker"])
+        order = [human("это починка багов, поэтому можешь тег баг поставить")]
+        self.assertIsNone(run_hook(*tag, order))
+        self.assertIsNone(run_hook("mcp__clickup__clickup_add_tag_to_task",
+                                   {"task_id": "86abc1", "tag_name": "bug"}, order))
+        # a tag command is no other tracker edit
+        self.assertIsNotNone(run_hook("mcp__clickup__clickup_update_task",
+                                      {"task_id": "86abc1", "description": "new"}, order))
+        self.assertIsNotNone(run_hook(*tag, [human("это починка багов")]))
+        # [tracker-edit] covers a tag too
+        pick = [human("?"), assistant(), answer("Тег?", [("Тег bug [tracker-edit]", None),
+                                                         ("Нет", None)], "Тег bug [tracker-edit]")]
+        self.assertIsNone(run_hook(*tag, pick))
+
+    def test_delete_worktree_and_branches_in_words(self):
+        for t, want in [("удали ворктри", {"worktree-remove"}),
+                        ("удаляй ворктри", {"worktree-remove"}),
+                        ("удали ветки", {"branch-delete"}),
+                        ("удаляй ветки", {"branch-delete"}),
+                        ("удали ворктри и ветки", {"worktree-remove", "branch-delete"}),
+                        ("remove the worktree", {"worktree-remove"}),
+                        ("не удаляй ворктри", set()), ("удалить ворктри?", set())]:
+            self.assertEqual(guard.detect(t) & {"worktree-remove", "branch-delete"}, want, t)
+        self.assertIsNone(run_hook(*self.WT, [human("удали ворктри")]))
+        self.assertIsNotNone(run_hook(*bash("git reset --hard HEAD~1"), [human("удали ворктри")]))
+
+    def test_bare_consent_grants_what_the_reply_offered(self):
+        offer = assistant("Ворктри и ветки на диске: ship-emissive, tmp/x.\n\n"
+                          "Удалить ворктри и временные ветки — по команде.")
+        yes = [human("что осталось?"), offer, human("удаляй")]
+        self.assertIsNone(run_hook(*self.WT, yes))
+        self.assertIsNone(run_hook(*bash("git branch -D tmp/x"), yes))
+        self.assertIsNotNone(run_hook(*bash("git commit -m x"), yes))
+        self.assertIsNotNone(run_hook(*bash("git push"), yes))
+        # «удаляй» agrees only to the deletions; «да» to everything offered
+        mixed = assistant("Готово по команде: коммит, удалить ворктри.")
+        self.assertIsNotNone(run_hook(*bash("git commit -m x"), [human("?"), mixed,
+                                                                 human("удаляй")]))
+        self.assertIsNone(run_hook(*self.WT, [human("?"), mixed, human("удаляй")]))
+        for word in ["да", "Давай!", "ок", "го", "делай", "принимаю", "да, давай"]:
+            self.assertIsNone(run_hook(*bash("git commit -m x"), [human("?"), mixed, human(word)]),
+                              word)
+        ready = assistant("Ничего не закоммичено и не отправлено. Готово по команде: коммит в "
+                          "`task/86abc1-x` · push · PR · комментарий в задачу (сначала покажу "
+                          "текст) · статус → «in review».")
+        ok = [human("?"), ready, human("да")]
+        self.assertIsNone(run_hook(*bash("git commit -m x"), ok))
+        self.assertIsNone(run_hook(*bash("git push -u origin task/86abc1-x"), ok))
+        self.assertIsNone(run_hook(*self.STATUS, ok))
+        self.assertIsNotNone(run_hook(*bash("git push origin HEAD:main"), ok))
+        post = ("mcp__clickup__clickup_create_comment", {"entity_id": "1", "comment_text": "x"})
+        self.assertIsNotNone(run_hook(*post, ok))  # a comment still needs its approved text
+        # the last question, with the action the object of a proposing verb
+        for q, call_ in [("Коммит сделан. Запушить сейчас?", bash("git push")),
+                         ("Тесты прошли. Закоммичу и запушу?", bash("git push"))]:
+            self.assertIsNone(run_hook(*call_, [human("?"), assistant(q), human("да")]), q)
+        self.assertEqual(guard.proposal_actions("Ветка на origin. Открыть PR?"), {"pr"})
+
+    def test_consent_is_conservative(self):
+        commit = bash("git commit -m x")
+        # a noun in a question about something else, a statement, a report, a negated or
+        # conditional offer, an alternative anywhere, a quoted line: no offer
+        for text, c in [
+                ("Не буду коммитить без команды.", commit), ("Без коммита пока.", commit),
+                ("Если тесты пройдут, закоммичу.", commit),
+                ("Коммитить сразу или сначала проверить?", commit),
+                ("Закоммитить? Или сначала прогнать линтер?", commit),
+                ("Закоммитить. Потом решим, пушить или нет.", commit),
+                ("Закоммитил abc1234 и запушил.", commit), ("Тесты прошли.", commit),
+                ("Готово к коммиту.", commit), ("Перед коммитом могу запустить ревью.", commit),
+                ("Могу посмотреть историю коммитов.", commit),
+                ("Коммит готов. Запустить линтер?", commit),
+                ("Хочешь, покажу дифф коммита?", commit),
+                ("Пуш упал из-за хука — посмотреть лог?", bash("git push")),
+                ("Should I check the push log?", bash("git push")),
+                ("Почему push упал — разобраться?", bash("git push")),
+                ("Показать ссылку на PR?", bash("gh pr create --fill")),
+                ("> Готово к пушу в main\nЧто скажешь?", bash("git push origin HEAD:main")),
+                ("Статус задачи сейчас «в работе» — оставить так?", self.STATUS),
+                ("Удалить ворктри или оставить?", self.WT)]:
+            self.assertIsNotNone(run_hook(*c, [human("?"), assistant(text), human("да")]), text)
+        # a push held back in the offer stays held back
+        held = [human("?"), assistant("Закоммитить без пуша?"), human("да")]
+        self.assertIsNone(run_hook(*commit, held))
+        self.assertIsNotNone(run_hook(*bash("git push"), held))
+        # more than consent words is read as typed text, not as consent
+        offer = assistant("Закоммитить?")
+        for word in ["да, но сначала тесты", "ок, а что с тестами", "хм", "даже не знаю"]:
+            self.assertIsNotNone(run_hook(*commit, [human("?"), offer, human(word)]), word)
+        # the commit skill the model invokes after a consent adds no push the offer did not name
+        skill = call("Skill", {"skill": "kensei-toolkit:commit"})
+        self.assertIsNotNone(run_hook(*bash("git push -u origin task/1"),
+                                      flat(human("?"), offer, human("да"), skill)))
+        # only the reply right before the consent counts: an offer before a tool call does not
+        stale = flat(human("?"), assistant("Закоммитить?"), call(*bash("npm test")),
+                     assistant("Тесты прошли."), human("да"))
+        self.assertIsNotNone(run_hook(*commit, stale))
+
+    def test_consent_to_a_status_offer_names_its_task(self):
+        offer = [human("почини тест"), assistant("Готово. Перевести 86abc12 в ревью?"),
+                 human("да")]
+        upd = lambda tid: ("mcp__clickup__clickup_update_task",  # noqa: E731
+                           {"task_id": tid, "status": "review"})
+        self.assertIsNone(run_hook(*upd("86abc12"), offer))
+        self.assertIn("named", run_hook(*upd("99zzz77"), offer))
+
+    def test_an_earlier_order_is_covered_by_consent_to_the_offer(self):
+        """«как доделаются ракеты и будем коммитить, надо будет лить в эту задачу и переводить её
+        в ревью» orders nothing (conditional); «принимаю» to an offer that names it does."""
+        order = human("Как доделаются ракеты и будем коммитить, надо будет лить в эту задачу и "
+                      "переводить её в ревью")
+        offer = assistant("Ракеты готовы, тесты прошли.\n\nГотово по команде: коммит, мердж в "
+                          "main, пуш, статус задачи в ревью.")
+        accepted = [order, offer, human("принимаю")]
+        self.assertIsNotNone(run_hook(*bash("git commit -m x"), [order, offer]))
+        self.assertIsNone(run_hook(*bash("git commit -m x"), accepted))
+        self.assertIsNone(run_hook(*bash("git push origin HEAD:main"), accepted))
+        self.assertIsNone(run_hook(*self.STATUS, accepted))
+        self.assertIsNotNone(run_hook(*bash("git push --force origin HEAD:main"), accepted))
+
+    # 3. a command lives until it is carried out
+
+    def test_a_command_carries_over_an_unrelated_message(self):
+        q = "Что дальше?"
+        label = "Коммит + мердж в main + push [commit] [merge-local] [push-main]"
+        picked = flat(human("готово?"), assistant(),
+                      answer(q, [(label, None), ("Ничего", None)], label),
+                      call(*bash("git commit -m x")), call(*bash("git merge --no-ff task/1")),
+                      assistant("Тесты на мердже идут."))
+        later = flat(picked, human("а это работает быстро? нет более быстрого способа это "
+                                   "считать?"), assistant())
+        self.assertIsNone(run_hook(*bash("git push origin HEAD:main"), later))
+        # uses made before the later message are subtracted
+        self.assertIsNotNone(run_hook(*bash("git commit -m y"), later))
+        done = flat(later, call(*bash("git push origin HEAD:main")))
+        self.assertIsNotNone(run_hook(*bash("git push origin HEAD:main"), done))
+        # at most three typed messages: the command's own and two more
+        two = flat(picked, human("а это быстро?"), assistant(), human("понятно, спасибо"),
+                   assistant())
+        self.assertIsNone(run_hook(*bash("git push origin HEAD:main"), two))
+        three = flat(two, human("а сколько ещё ждать?"), assistant())
+        self.assertIsNotNone(run_hook(*bash("git push origin HEAD:main"), three))
+        # a message that holds back, or speaks of a gated action, starts afresh
+        for text in ["стоп", "подожди", "я сам", "а пуш потом", "переведи в ревью",
+                     "/kensei-toolkit:diff-tour"]:
+            self.assertIsNotNone(run_hook(*bash("git push origin HEAD:main"),
+                                          flat(picked, human(text), assistant())), text)
+        # never past a /ticket the model invoked
+        model = flat(human("закоммить"), assistant(),
+                     call("Skill", {"skill": "kensei-toolkit:ticket"}), assistant(),
+                     human("а это быстро?"))
+        self.assertIsNotNone(run_hook(*bash("git commit -m x"), model))
+        # a typed order carries the same way, and its queued additions with it
+        typed = [human("закоммить"), assistant(), queued("и запушь"), assistant(),
+                 human("а тесты долго идут?")]
+        self.assertIsNone(run_hook(*bash("git commit -m x"), typed))
+        self.assertIsNone(run_hook(*bash("git push -u origin task/1"), typed))
+
+    def test_an_answer_to_a_question_about_the_action_does_not_carry(self):
+        """«Запушить сейчас?» → «не, давай потом»: the answer is about the push, so it replaces
+        the command, whatever words it uses."""
+        base = flat(human("закоммить и запушь"), call(*bash("git commit -m x")))
+        for q in ["Коммит сделан. Запушить сейчас?", "Коммит сделан. Пуш — по команде.",
+                  "Коммит сделан, пушить?"]:
+            for answer_ in ["не, давай потом", "давай завтра", "подождём", "забудь",
+                            "оставь как есть", "я против", "let's not", "nah", "ни в коем случае"]:
+                self.assertIsNotNone(run_hook(*bash("git push"), flat(
+                    base, assistant(q), human(answer_))), f"{q} / {answer_}")
+            self.assertIsNone(run_hook(*bash("git push"), flat(base, assistant(q), human("да"))),
+                              q)
+
+    # 4. one command, every object it named — for branches, worktrees and commits only
+
+    def test_each_pick_covers_one_object(self):
+        q = "Что удалить?"
+        labels = ["Ворктри A [reset]", "Ворктри B [reset]", "Ворктри C [reset]",
+                  "Ветки X и Y [delete-branch] [delete-branch]"]
+        done = [human("почисти"), assistant(),
+                answer(q, [(l, None) for l in labels] + [("Ничего", None)], ", ".join(labels),
+                       multi=True)]
+        for wt in "abc":
+            c = bash(f"git worktree remove --force ../{wt}")
+            self.assertIsNone(run_hook(*c, done), wt)
+            done = flat(done, call(*c))
+        self.assertIsNotNone(run_hook(*bash("git worktree remove --force ../d"), done))
+        for b in ["x", "y"]:
+            c = bash(f"git branch -D {b}")
+            self.assertIsNone(run_hook(*c, done), b)
+            done = flat(done, call(*c))
+
+    def test_one_call_may_act_on_several_branches_worktrees_or_commits(self):
+        three = bash("git worktree remove --force ../a && git worktree remove --force ../b && "
+                     "git worktree remove --force ../c")
+        pick = [human("?"), assistant(),
+                answer("Удалить?", [("Удалить ворктри [remove-worktree]", None), ("Нет", None)],
+                       "Удалить ворктри [remove-worktree]")]
+        self.assertIsNone(run_hook(*three, pick))
+        self.assertIsNotNone(run_hook(*self.WT, flat(pick, call(*three))))  # one use, used up
+        self.assertIsNone(run_hook(*bash("git add a && git commit -m probe && git add b && "
+                                         "git commit -m fix"), [human("закоммить")]))
+        self.assertIsNone(run_hook(*bash("git branch -D a && git branch -D b"),
+                                   [human("удали ветки a и b")]))
+
+    def test_other_actions_stay_one_per_call(self):
+        for cmd, order in [
+                ("git reset --hard origin/main && git clean -fdx && git stash drop",
+                 "сбрось на origin/main"),
+                ("git push -f origin task/test && git push origin :main", "форс-пушь"),
+                ("gh issue edit 1 --add-label bug && gh issue edit 2 --title X", "назначь на меня"),
+                ("git push origin task/test && git push backup task/test", "запушь"),
+                ("gh issue close 1 && gh issue close 2", "закрой задачу")]:
+            self.assertIn("one command is one action", run_hook(*bash(cmd), [human(order)]) or "",
+                          cmd)
+        # two kinds under one grant: a push to main and a force push under one [force-push],
+        # a worktree remove and a reset under one [reset]
+        def pick(label):
+            return [human("?"), assistant(), answer("Что?", [(label, None), ("Нет", None)], label)]
+        self.assertIn("one command is one action", run_hook(*bash(
+            "git push origin HEAD:main && git push -f origin task/1"), pick("Форс [force-push]")))
+        self.assertIn("one command is one action", run_hook(*bash(
+            "git worktree remove --force ../a && git reset --hard HEAD~1"), pick("Сброс [reset]")))
+        # «запушь в мейн» is no delete or mirror push
+        for cmd in ["git push origin main && git push origin :develop",
+                    "git push origin main && git push --mirror backup"]:
+            self.assertIsNotNone(run_hook(*bash(cmd), [human("запушь в мейн")], cwd=MAINREPO), cmd)
+
+    def test_a_refused_branch_delete_keeps_the_grant(self):
+        order = [human("удали ветку feature/x"), assistant()]
+        refused = "error: the branch 'feature/x' is not fully merged\nhint: If you are sure …\n"
+        retry = bash("git branch -D feature/x")
+        for cmd in ["git branch -d feature/x", "cd /repo && git -C /repo branch -d feature/x"]:
+            self.assertIsNone(run_hook(*retry, flat(order, ran(
+                "Bash", {"command": cmd}, "Exit code 1\n" + refused, is_error=True))), cmd)
+            self.assertIsNone(run_hook(*retry, flat(order, ran("Bash", {"command": cmd},
+                                                               refused))), cmd)
+        self.assertIsNone(run_hook(*retry, flat(order, ran(
+            "Bash", {"command": "git branch -d feature/x"}, "error: branch 'feature/x' not found.",
+            is_error=True))))
+        # anything else in the command, a quiet flag, a branch without its own refusal, a
+        # deleted one: the grant is used up
+        for cmd, out in [
+                ("git fetch -q origin main && git branch -d feature/x; git worktree list", refused),
+                ("git branch -q -D feature nope", "error: branch 'nope' not found."),
+                ("git branch -D feature &>/dev/null; git branch -d nope",
+                 "error: branch 'nope' not found."),
+                ("git branch -D feature -q; git log -1 --format=\"error: branch 'x' not found.\"",
+                 "error: branch 'x' not found."),
+                ("git branch -q -D feature nope; git status -s", "error: branch 'nope' not found."),
+                ("git branch -D feature nope",
+                 "Deleted branch feature (was abc).\nerror: branch 'nope' not found."),
+                ("git branch -D feature nope", "error: branch 'nope' not found."),
+                (f"git branch -d feature/x; echo \"{refused}\"", refused)]:
+            for failed in (False, True):  # exit 0 or 1: the output decides, not the status
+                self.assertIsNotNone(run_hook(*bash("git branch -D other"), flat(order, ran(
+                    "Bash", {"command": cmd}, out, is_error=failed))), cmd)
+
+    # 5. tags named for what they allow
+
+    def test_push_main_and_remove_worktree_tags(self):
+        def pick(label):
+            return [human("?"), assistant(), answer("Что?", [(label, None), ("Нет", None)], label)]
+        main = pick("Push в main [push-main]")
+        self.assertIsNone(run_hook(*bash("git push origin HEAD:main"), main))
+        self.assertIsNone(run_hook(*bash("git push"), main, cwd=MAINREPO))
+        for cmd in ["git push --force origin HEAD:main", "git push origin +HEAD:main",
+                    "git push origin --delete main", "git push origin :main",
+                    "git push --mirror", "git push --all", "git push origin main --tags",
+                    "git push --force-with-lease origin task/1"]:
+            self.assertIsNotNone(run_hook(*bash(cmd), main), cmd)
+        self.assertIsNotNone(run_hook(*bash("git push -u origin task/1"), main))  # not a push
+        wt = pick("Удалить ворктри [remove-worktree]")
+        self.assertIsNone(run_hook(*self.WT, wt))
+        for cmd in ["git reset --hard HEAD~1", "git branch -D x", "git clean -fd",
+                    "git checkout -- a.txt"]:
+            self.assertIsNotNone(run_hook(*bash(cmd), wt), cmd)
+        # the old tags keep working
+        self.assertIsNone(run_hook(*bash("git push origin HEAD:main"),
+                                   pick("Push в main [force-push]")))
+        self.assertIsNone(run_hook(*self.WT, pick("Удалить ворктри [reset]")))
+        # a base push uses [push-main] first, leaving [force-push] for a rewrite
+        label = "Push [push-main] и форс ветки [force-push]"
+        both = flat(pick(label), call(*bash("git push origin HEAD:main")))
+        self.assertIsNone(run_hook(*bash("git push --force-with-lease origin task/1"), both))
+        # typed words and `/commit main` grant the push to main, never a force push
+        for order in [human("запушь в мейн"), human("залей в мейн"), human("git push origin main"),
+                      slash("/kensei-toolkit:commit", "main")]:
+            self.assertIsNone(run_hook(*bash("git push origin HEAD:main"), [order]), order)
+            self.assertIsNotNone(run_hook(*bash("git push --force origin HEAD:main"), [order]),
+                                 order)
+
+    def test_a_mirror_remote_is_force(self):
+        mirror = pushed_repo("remote.origin.mirror=true")
+        self.assertEqual(self.kinds(*bash("git push"), cwd=mirror), ["force"])
+        self.assertEqual(self.kinds(*bash("git push origin task/x"), cwd=mirror), ["force"])
+        self.assertEqual(self.kinds(*bash("git push"), cwd=pushed_repo()), ["push"])
+
+    # second review: closing the run, offers, failed calls
+
+    def marker_note(self, session):
+        with open(os.path.join(HOME, ".claude/task-runs/.guard", session)) as f:
+            return f.read()
+
+    def test_a_subagent_cannot_plant_done_by_any_path(self):
+        s = "s-plant-1"
+        run = session_run(s, "t-plant-1")
+        rm = os.path.join(run, "RUN.md")
+        entries = [invocation("86abc"), assistant("working"), human("сделай ревью"), assistant()]
+        for cmd in [f"R={rm}; printf 'step: done\\n' >> \"$R\"",
+                    f"cd \"$(dirname {rm})\" && printf 'step: done\\n' >> RUN.md",
+                    f"python3 -c \"open('{rm}','a').write('step: done\\\\n')\"",
+                    "cd /somewhere && echo 'pr_body_sha256: ab' >> RUN.md",
+                    f"export R={rm}; tee -a \"$R\" < x"]:
+            self.assertIn("guard itself", run_hook(*bash(cmd), entries, session=s,
+                                                   mode="--subagent", agent="a1") or "", cmd)
+        self.assertIsNone(run_hook(*bash(f"cat {rm}; grep step {rm}"), entries, session=s,
+                                   mode="--subagent", agent="a1"))  # reading is fine
+        # even planted, a later ordinary main-session edit of RUN.md records no `done_at`
+        with open(rm, "a") as f:
+            f.write("step: done\n")
+        run_hook_output("Edit", {"file_path": rm, "old_string": "task: t-plant-1",
+                                 "new_string": "task: t-plant-1\nreviewed_tree: abc"},
+                        entries, session=s, mode="--post")
+        self.assertNotIn("done_at", self.marker_note(s))
+        later = entries + [human("покажи, что нашёл ревьюер")]
+        self.assertIsNotNone(run_hook(*bash("git push --force origin main"), later, session=s))
+
+    def test_done_is_recorded_only_by_the_call_that_writes_it(self):
+        s = "s-plant-2"
+        run = session_run(s, "t-plant-2")
+        rm = os.path.join(run, "RUN.md")
+        entries = [human("закоммить"), assistant("Готово.")]
+        with open(rm, "a") as f:
+            f.write("step: done\n")
+        run_hook_output("Edit", {"file_path": rm, "old_string": "step: 12",
+                                 "new_string": "step: done"}, entries, session=s, mode="--post")
+        self.assertIn("done_at", self.marker_note(s))
+        run_hook_output("Write", {"file_path": rm, "content": "task: x\nstep: done\n"},
+                        entries, session=s, mode="--post")
+        self.assertIn("done_at", self.marker_note(s))
+        run_hook_output("Write", {"file_path": rm, "content": "step: done\nstep: 12\n"},
+                        entries, session=s, mode="--post")
+        self.assertNotIn("done_at", self.marker_note(s))
+
+    def test_no_done_after_a_refusal_or_in_another_run(self):
+        # the guard refused something since the user's latest message: the model may not end
+        # the run to get past it
+        s = "s-plant-3"
+        run = session_run(s, "t-plant-3")
+        refused = flat(human("почини тест"), denied_call("Bash", {"command": "git push"}),
+                       assistant("Хук не пустил пуш."))
+        with open(os.path.join(run, "RUN.md"), "a") as f:
+            f.write("step: done\n")
+        run_hook_output(*bash(self.DONE.format(run=run)), refused, session=s, mode="--post")
+        self.assertNotIn("done_at", self.marker_note(s))
+        self.assertIsNotNone(run_hook(*bash("git push"), refused + [human("ну что там?")],
+                                      session=s))
+        # a `done` written into another run's RUN.md, which the same call makes this session's
+        s2 = "s-plant-4"
+        session_run(s2, "t-plant-4")
+        other = os.path.join(HOME, ".claude/task-runs/repo/t-plant-4b")
+        os.makedirs(other, exist_ok=True)
+        with open(os.path.join(other, "RUN.md"), "w") as f:
+            f.write("step: done\n")
+        ok = [human("закоммить"), assistant("Готово.")]
+        run_hook_output(*bash(self.DONE.format(run=other)), ok, session=s2, mode="--post")
+        self.assertNotIn("done_at", self.marker_note(s2))
+
+    def test_a_queued_message_is_not_the_user_speaking_after_done(self):
+        s = "s-plant-5"
+        before = [human("закоммить"), assistant("Готово.")]
+        self.finish(s, before)
+        self.assertIsNotNone(run_hook(*bash("git push origin HEAD:main"),
+                                      before + [queued("а тесты?")], session=s))
+        self.assertIsNone(run_hook(*bash("git push origin HEAD:main"),
+                                   before + [human("а тесты?")], session=s))
+
+    def test_offers_after_the_second_review(self):
+        P = guard.proposal_actions
+        # a noun in English, or an English verb without an offering lead
+        for t in ["Push упал из-за хука — посмотреть лог?", "Push failed — show the log?",
+                  "Commit упал на pre-commit хуке — показать вывод?",
+                  "Merge в main упал на конфликте — показать?", "Close the issue tracker tab?",
+                  "Remove the worktree's node_modules first?",
+                  "Delete branch protection notes from README?", "Commit hash нужен?"]:
+            self.assertEqual(P(t), set(), t)
+        # «по команде» in a report is no offer line
+        for t in ["Мердж в main и пуш выполнены по команде.", "Коммит сделан по твоей команде",
+                  "Запушил по команде. Всё готово.", "По команде сделал коммит и пуш.",
+                  "Статус в ревью перевёл по команде."]:
+            self.assertEqual(P(t), set(), t)
+        # only the final sentence: a question or remark after an offer cancels it
+        for t in ["Готово по команде: коммит · push. Прогнать тесты ещё раз?",
+                  "Запушить? Пока не стоит — CI красный.", "Удалить ворктри? Логи сохранить?",
+                  "Удаление ветки — по команде. Посмотреть логи CI?"]:
+            self.assertEqual(P(t), set(), t)
+        for t, want in [("Should I push, and also delete the worktree?",
+                         {"push", "worktree-remove"}),
+                        ("Next: push to main?", {"push-main"}),
+                        ("Ready to push to main and delete the branch?",
+                         {"push-main", "branch-delete"}),
+                        ("Закоммитить? Запушить?", {"push"}),
+                        ("Удалить ворктри и временные ветки — по команде.",
+                         {"worktree-remove", "branch-delete"}),
+                        ("Тесты зелёные.\nГотово по команде: commit · push · PR.",
+                         {"commit", "push", "pr"})]:
+            self.assertEqual(P(t), want, t)
+        e = flat(human("смерджи в мейн и запушь"), call(*bash("git merge task/x")),
+                 call(*bash("git push origin main")),
+                 assistant("Мердж в main и пуш выполнены по команде."), human("ок"))
+        self.assertIsNotNone(run_hook(*bash("git push origin main"), e, cwd=MAINREPO))
+
+    def test_a_failed_branch_delete_burns_only_the_delete(self):
+        order = [human("удали ветку x и запушь"), assistant()]
+        cmd = "git branch -D x && git push origin task/1"
+        failed = flat(order, ran("Bash", {"command": cmd},
+                                 "Exit code 1\nDeleted branch x (was abc).\n! [rejected] task/1 "
+                                 "(fetch first)", is_error=True))
+        self.assertIsNone(run_hook(*bash("git push origin task/1"), failed))  # push kept
+        self.assertIsNotNone(run_hook(*bash("git branch -D y"), failed))  # the delete ran
+
+    # 6. a patch named by a variable is not followed (its value may be set on a branch the
+    # guard cannot see): it stays unread
+
+
+    def test_patch_path_from_a_variable_stays_unread(self):
+        r = repo_with_commit()
+        ok, evil = os.path.join(r, "ok.diff"), os.path.join(r, "evil.diff")
+        with open(ok, "w") as f:
+            f.write("--- a/README.md\n+++ b/README.md\n@@ -0,0 +1 @@\n+hi\n")
+        with open(evil, "w") as f:
+            f.write("--- /dev/null\n+++ b/.claude/settings.local.json\n@@ -0,0 +1 @@\n+{}\n")
+        k = lambda c: self.kinds("Bash", {"command": c}, r)  # noqa: E731
+        for cmd in [f'S={ok}; git apply "$S"', f'S={evil}; true || S={ok}; git apply "$S"',
+                    f'S={evil}; if false; then S={ok}; fi; git apply "$S"',
+                    f'S={ok}; readonly S={evil}; git apply "$S"',
+                    f'S={ok}; for S in {evil}; do git apply "$S"; done']:
+            self.assertIn("opaque", k(cmd), cmd)
+        self.assertEqual(k(f"git apply {ok}"), [])
+        self.assertTrue(self.tampered("Bash", {"command": f"git apply {evil}"}, r))
+
+
 class RealTranscriptTest(unittest.TestCase):
     """testdata/transcript-2.1.286.jsonl: the first 155 entries of a real Claude Code 2.1.286
     session, every field name and enum value kept, every text, path and id replaced by a neutral
@@ -3106,7 +3722,7 @@ class RealTranscriptTest(unittest.TestCase):
 
     def test_reads_the_real_shape(self):
         path = os.path.join(TESTDATA, "transcript-2.1.286.jsonl")
-        first, after, saw_origin, truncated = guard.scan_back(path)
+        first, after, saw_origin, truncated, _ = guard.scan_back(path)
         self.assertIn("<command-name>", first["message"]["content"])
         self.assertEqual(guard.human_text(first), "p8")  # the command's args
         self.assertEqual((saw_origin, truncated), (True, False))
@@ -3164,7 +3780,8 @@ class ClickUpCatalogueTest(unittest.TestCase):
     def test_roles_map_to_classes(self):
         """The hand-assigned role fixes the class, independent of what the guard said at
         recording time."""
-        expected = {"read": None, "write": "tracker", "create-task": "create-task",
+        expected = {"read": None, "write": "tracker", "tag": "tracker-tag",
+                    "create-task": "create-task",
                     "comment": "comment", "delete": "delete", "destructive": "destructive",
                     "operator": "tracker"}
         with open(os.path.join(TESTDATA, "clickup-operators.json"), encoding="utf-8") as f:

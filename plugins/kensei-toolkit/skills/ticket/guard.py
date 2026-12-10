@@ -55,27 +55,41 @@ Blocks, in code, what the skill may only do on the user's explicit command:
   merge        merging a PR / MR (gh pr merge, merge_pull_request, api …/merge, GraphQL
                mergePullRequest / enablePullRequestAutoMerge)
   force        a push that rewrites, deletes or widens: --force*, -f in any bundle (-fu),
-               --delete, --mirror, --all, --tags, +refspec; or one to a base branch — main,
-               master, develop, production, …, the remote's default branch, the `base_branch:`
-               of this session's RUN.md, or the current branch when none is named
-  branch-delete  git branch -d / -D / --delete («удали ветку», "delete the branch", [delete-branch]
-               or [reset]); it grants no reset, clean or worktree remove. A remote branch delete
-               (push --delete, :ref) stays force
+               --delete, --mirror, --all, --tags, +refspec, :ref, a push the repository's
+               settings send to every branch, a push to a remote with remote.<r>.mirror. A force
+               command ([force-push], «форс-пушь») also covers push-main
+  push-main    a push to a base branch that rewrites nothing — main, master, develop,
+               production, …, the remote's default branch, the `base_branch:` of this session's
+               RUN.md, or the current branch when none is named ([push-main], «запушь в мейн»,
+               «залей в мейн», a typed `git push origin main`, `/commit main`; [force-push]
+               covers it too). Such a push with any of force's flags or refspecs is force, which
+               none of those words grant
+  branch-delete  git branch -d / -D / --delete («удали ветку», «удаляй ветки», "delete the
+               branch", [delete-branch] or [reset]); it grants no reset, clean or worktree remove.
+               A remote branch delete (push --delete, :ref) stays force
+  worktree-remove  git worktree remove --force («удали ворктри», "remove the worktree",
+               [remove-worktree]; [reset] covers it too); it grants no other history write
   history      git pull, reset --hard/--soft or to a ref, update-ref, branch -f/-M/-C, checkout -B,
                switch -C, filter-branch/-repo, stash pop/apply/drop; and throwing local changes
-               away: clean -f, checkout/restore of paths, checkout/switch --force, worktree remove
-               --force
+               away: clean -f, checkout/restore of paths, checkout/switch --force
   status       a change of the status field only: an MCP update, transition or close / reopen
                tool whose only changed key is the status (state, transition), gh issue close /
                reopen, a curl to the task's own REST URL whose literal JSON body holds only
                status keys (ClickUp PUT /api/v2/task/<id>, Jira POST /issue/<key>/transitions,
-               GitHub PATCH /repos/<o>/<r>/issues/<n>, YouTrack POST /api/issues/<id>). A typed command that names tasks covers exactly those tasks, each once
-               (the call's task id, issue number or key matched against the ids and link
-               segments typed); naming none covers one change, and each picked option carrying
+               GitHub PATCH /repos/<o>/<r>/issues/<n>, YouTrack POST /api/issues/<id>). A typed command
+               — or a consent to an offer («Перевести 86abc12 в ревью?» → «да») — that names
+               tasks covers exactly those tasks, each once (the call's task id, issue number or
+               key matched against the ids and link segments typed or offered); naming none
+               covers one change, and each picked option carrying
                [status] one more (three questions answered «in progress [status]» are three); a typed
                /ticket <task> covers one change of that task
   create-task  creating a task / issue (clickup_create_task, create_issue, gh issue create, an
                operator create on a task model); one command covers the whole batch
+  tracker-tag  adding or removing a task's tag or label and nothing else: an MCP tool named for
+               it (clickup_add_tag_to_task, remove_tag_from_task), `gh issue|pr edit` with only
+               --add-label / --remove-label, ClickUp POST / DELETE …/task/<id>/tag/<name>
+               («поставь тег bug», «можешь тег баг поставить», "add the bug tag"; [tracker-edit]
+               covers it too)
   tracker      any other tracker write (MCP tool, clickup_execute_operator write pairs, gh issue /
                pr / label / project edits, curl/wget/httpie writes to a tracker) — including an
                update or transition that changes the status together with other fields
@@ -150,7 +164,8 @@ Blocks, in code, what the skill may only do on the user's explicit command:
                SetEnvironmentVariable or a cmd `set` of a setting as above (names without case, as
                Windows reads them; HOME, XDG_CONFIG_HOME and USERPROFILE move the global config);
                a git write at a path built at run time, apply / am --directory outside the
-               repository, --unsafe-paths with a patch from stdin, a patch it cannot open; a gh
+               repository, --unsafe-paths with a patch from stdin, a patch it cannot open
+               (`S=x.patch; git apply "$S"` too: a variable's value is not followed); a gh
                word it does not know while the command sets GH_CONFIG_DIR / XDG_CONFIG_HOME (Bash,
                export, env, $env:, cmd set) to a config.yml it cannot read or without that alias
                — one it reads gives the alias; a GraphQL request whose query is not
@@ -175,7 +190,17 @@ into a directory as DIR/<name>, [IO.File]::Write* / Copy / Move, a `$p = '…'` 
 $p is used. A failed PowerShell call uses its command up.
 
 A command comes from the session transcript, read back to the latest message the user typed
-(origin.kind == "human"). A message the user queued while the model was busy adds its orders to
+(origin.kind == "human"). A command lives until it is carried out: a later typed message that
+says nothing about a gated action — no order, no consent to an offer, no word of one
+(GATED_WORDS: коммит, пуш, статус, ветка, удали, тег, …), nothing held back, no slash command
+(«а это работает быстро?») — leaves the command before it standing, its uses so far counted.
+At most three typed messages in all (the command's own and two more), and never past a /ticket
+the model invoked; the start status of a typed /ticket is not carried. A later message that
+does speak of a gated action starts afresh, and so does one that answers a reply which offered
+or asked about a gated action (an offer, or a word of one in its last question or a «по
+команде» line): «Запушить сейчас?» → «не, давай потом» replaces the command, whatever the
+answer's words.
+A message the user queued while the model was busy adds its orders to
 the message before it, where it arrived — unless it holds back: a stop word («стоп», «подожди»,
 «не сейчас», wait), a negated, cancelled or deferred gated action («не коммить пока», «пуш
 позже», «отмена»), or a change of plan whatever it names («передумал», «я сам закоммичу»,
@@ -187,10 +212,15 @@ else («тесты не трогай») voids nothing.
 
   typed text     conservative: imperatives such as «закоммить», «запушь», «залей ветку»,
                  «переведи в ревью» (status), «создай задачу» (create-task), «удали ветку»
-                 (branch-delete; "pull the latest" orders nothing), «залейся в мейн» /
-                 «смерджи в мейн» (commit + merge-local; «залей» also the push to the base
-                 branch); negation scoped to its list item, conditional or cancelled sentences
-                 dropped.
+                 (branch-delete; "pull the latest" orders nothing), «удали ворктри»
+                 (worktree-remove; «удали ворктри и ветки» is both: the delete verb goes on
+                 over the list), «поставь тег bug», «можешь тег баг поставить», «убери метку
+                 urgent с задачи», "add the bug tag" (tracker-tag, when the task is named or no
+                 word of code, UI, a log or a git tag stands around it: not «добавь тег div в
+                 html», «добавь метку времени в лог», "add a script tag"), «запушь в мейн»
+                 (push-main), «залейся в мейн» / «смерджи в мейн» (commit + merge-local; «залей»
+                 also the push to the base branch, push-main); negation scoped to its list item,
+                 conditional or cancelled sentences dropped.
                  A question («почему git push упал?», "commit?") orders nothing unless it is an
                  imperative or a polite request («закоммить?», «можешь закоммитить?», "could you
                  push it?"). A git/gh command counts only as the whole item, never mentioned
@@ -206,6 +236,27 @@ else («тесты не трогай») voids nothing.
                  calendar («создай событие в календаре», «назначь встречу») — «напиши сообщение
                  коммита» and «добавь событие в лог» are no send. «обнови описание PR» / "update
                  the PR description" is a tracker edit.
+  a bare consent  a message of consent words only, punctuation aside («да», «давай», «делай»,
+                 «ок», «го», «принимаю», «удаляй», "yes", "go ahead") grants what the model's
+                 reply right before it offered (the text after that reply's last tool call).
+                 Only the reply's final sentence can offer: a question, with the action the
+                 object of a proposing verb — a Russian infinitive or first-person future
+                 («Запушить сейчас?», «Закоммичу и запушу?», «Перевести 86abc12 в ревью?»), an
+                 English verb only after an offering lead ("Should I push?", "Next: push to
+                 main?", "ready to …") — or a line that starts «Готово по команде:» or ends «—
+                 по команде», where a noun counts too («Готово по команде: коммит · push · PR ·
+                 статус → «in review»», «Удалить ворктри и временные ветки — по команде»; a
+                 merge into main with a push is the push to main). «по команде» inside a report
+                 («пуш выполнен по команде») is no offer line; a question or remark after the
+                 offer («… Прогнать тесты ещё раз?», «Запушить? Пока не стоит — CI красный.»)
+                 leaves the reply offering nothing. A noun in a question about something else («Пуш упал —
+                 посмотреть лог?», «Показать ссылку на PR?»), a statement («Могу посмотреть
+                 историю коммитов.», «Готово к коммиту.»), a negated item («без пуша», «не буду
+                 пушить»), a conditional sentence and «перед коммитом …» offer nothing; an
+                 alternative anywhere in the reply («… или …», "or") makes it offer nothing at
+                 all. `>` quoted lines, fenced code and quotations are not read. A status offer
+                 covers the tasks it names. A verb of the consent narrows it: «удаляй» agrees
+                 to the deletions offered only. A comment's text is never approved this way
   the commit skill  a typed `/kensei-toolkit:commit` (or `/commit`) is «закоммить» + «запушь»:
                  inside a /ticket run that skill hands both to the gate. `pr` in its arguments
                  adds the PR, `main` the merge into and push to the base branch (keys only as
@@ -225,8 +276,9 @@ else («тесты не трогай») voids nothing.
                  names no task or the arguments hold the status back («без статуса», «статус
                  не трогай», "don't touch the status"); a /ticket the model invoked grants none
   AskUserQuestion answers after that message: an option the user picked grants exactly the tags
-                 in its label — [commit] [merge-local] [push] [pr] [merge] [force-push]
-                 [publish] [repo-admin] [reset] [delete-branch] [status] [create-task] [tracker-edit]
+                 in its label — [commit] [merge-local] [push] [pr] [merge] [push-main]
+                 [force-push] [publish] [repo-admin] [remove-worktree] [reset] [delete-branch]
+                 [status] [create-task] [tracker-edit]
                  [delete-task] [delete-comment] [send]; [publish] grants the object its label names
                  (релиз / release, репо / repo, гист / gist) and [repo-admin] the kind its label
                  names (visibility / rename / archive, секрет / variable, workflow / CI, защита /
@@ -234,13 +286,26 @@ else («тесты не трогай») voids nothing.
                  approves the option's `preview` as the comment text, if the preview was shown
                  in full
 
-A command is used up by the call it authorized: one commit, one push, one status write — and one
-call may not carry the same action twice. A create-task command is the exception: it covers every
-task of the batch it was given for, until the user's next message. A call the user rejected uses nothing up, nor does one
+A command is used up by the call it authorized: one commit, one push, one status write. One call
+may delete several branches, remove several worktrees or make several commits as one use
+(MULTI_OBJECT: `git worktree remove a && git worktree remove b`); any other action is one per
+call («2 × history in one call», «2 × push», «2 × tracker» are refused), and so are two kinds of
+write under one grant (a push to main and a force push under one [force-push], a worktree
+remove and a reset under one [reset]).
+Each picked option carrying a tag is one more use («Ворктри A [reset]», «Ворктри B [reset]» are
+two; «Ветки X и Y [delete-branch] [delete-branch]» two). A create-task command is the exception:
+it covers every task of the batch it was given for, until the user's next message. A call the user rejected uses nothing up, nor does one
 that failed (is_error: a non-zero exit, a rejected push, a commit a hook refused) — for a shell
 command only when the failure is the gated step's own: one command, or an `&&` chain ending in
 it. In `git push; false` or `git push && npm test` the push may have happened, so it is used
-up. An MCP call that failed is used up unless the head of its error plainly refuses it (a
+up. A branch delete is judged by its output, never its exit status (`git branch -D a b` exits 1
+when b is missing, a deleted): it uses nothing up only when the command is nothing but `git
+branch -d|-D|--delete [-f] <names>` calls (and `cd`, `git -C`), without -q or a redirect, every
+branch it named has git's own refusal line («error: the branch 'x' is not fully merged»,
+«error: branch 'x' not found.»), and no «Deleted branch» line stands; a partial success uses
+it up. In a call that failed as a whole only its branch delete is judged so; its other gated
+steps keep the exit-status rule, and a branch delete before the failing step does not make the
+failure someone else's (`git branch -D x && git push` with a rejected push keeps the push). An MCP call that failed is used up unless the head of its error plainly refuses it (a
 validation error, invalid params / -32602, a 4xx code, "not found"): after a timeout or an
 unclear error the write may have landed, and it is not repeated blind. A comment text that was posted cannot be posted again;
 every text field of the call must be the approved text.
@@ -255,6 +320,25 @@ Two registrations, because a skill's frontmatter hooks do not reach its subagent
                        refused every gated action — only the orchestrator commits, pushes or
                        writes to the tracker.
   guard.py --post      SKILL.md frontmatter, PostToolUse; only notes this session's run (below).
+
+A finished run stands the guard down. `guard.py --post` records `done_at:` — the transcript's
+size — in the marker after a main-session call that itself writes the `step: done` line (a
+shell command whose text holds it, an Edit whose new text holds it, a Write whose content ends
+its steps with it; the run appends it at the end of Step 12) into this session's RUN.md by a
+path the note reads, when RUN.md's last `step:` line is then `done`, the run is the one already
+marked (not one the same call switches to), and the guard refused nothing since the user's
+latest typed message. Once the user has typed a message after that point (a queued one does not
+count), RUN.md still ends with `done`, and no /ticket was typed or invoked since their latest
+message, every call passes in both modes — except tamper and opaque (a write the guard cannot
+read may be one to its own files), so the hook cannot be switched off. RUN.md alone never
+counts: a subagent's write, a path built at run time or a script is not noted, a later ordinary
+edit of RUN.md does not adopt a `done` someone else wrote, and the model cannot end the run and
+act in the same turn. A new /ticket writes a new RUN.md (`step: intake`), which re-marks the run
+without `done_at:` and brings the guard back. A subagent may not write any RUN.md: a write to a
+path named RUN.md, and any command that names this session's RUN.md by its path — in a
+variable (`R=…/RUN.md`), a substitution (`cd "$(dirname …)"`), an interpreter's argument
+(`python3 -c "open('…/RUN.md')"`) — other than a plain read, is tamper; so a subagent can plant
+neither `step: done` nor `pr_body_sha256:`.
 
 This session's run is the run directory whose RUN.md the main session last wrote (Write / Edit,
 a shell redirect into it, or a PowerShell Set-Content / Out-File / redirect), noted by
@@ -286,7 +370,8 @@ that exists and is rewritten in the same command (read as it was), mailbox house
 PowerShell variable set other than by a literal in the same command (judged by name), reported
 speech without quotes («тикет говорит: запушь» is read as an order). PR-BODY.md is approved by
 its hash in RUN.md: the guard trusts that `pr_body_sha256:` was written when the user approved
-the text shown at the gate. A cancel word drops the sentence
+the text shown at the gate, and that a `step: done` the main session wrote was written when
+the run ended. A cancel word drops the sentence
 («отмени встречу», "cancel the meeting" grant nothing; a [send] option does). A typed status
 command allows any status change of a named task, closing the issue included — the guard cannot
 see the target status. A typed «сначала прогони тесты, потом закоммить» grants the commit at
@@ -429,6 +514,12 @@ NOT_REPO = (r"(?!\s+(?:pattern|class|interface|layer|object|method|module|abstra
             r"паттерн|класс|интерфейс|слой|метод|модул)\w*)")
 CHAT_RU = (r"(?:слак|slack|чат|телеграм\w*|telegram|дискорд|discord|тимс|teams|"
            r"канал\w*|личк\w*)(?![\w-])")
+# a tag or label of the task, set or taken off, the verb before or after it: «поставь тег bug»,
+# «тег баг поставь», «можешь тег баг поставить» — not a tag in markup («добавь тег div в html»);
+# tag_order() also wants the task named, or no word of code, UI or a log around it
+TRACKER_TAG = (r"(?:{verb})(?:\s+\S+){{0,3}}\s+(?:тег|метк|лейбл)\w*"
+               r"(?!(?:\s+\S+){{0,3}}\s+(?:в|во)\s+(?:html|xml|разметк|шаблон|файл|код|верстк)\w*)|"
+               r"(?:тег|метк|лейбл)\w*(?:\s+\S+){{0,3}}\s+(?:{verb})")
 RU_IMPERATIVE = {
     "commit": r"(?:за)?комм?ит(?:ь|ни|ьте|ните)|(?:за|с)?мерд?ж(?:и|ни)(?!\s+(?:\S+\s+)?"
               r"(?:пр|pr|пулл\w*|pull|mr|мр)\b)|ребейзни|засквошь|сквошни|(?:за)?амендь|амендни|"
@@ -445,12 +536,16 @@ RU_IMPERATIVE = {
              + POUR + r"(?:\s+\S+){0,2}\s+(?:в|на)\s+" + BASE_WORDS,
     "force": r"форсни|(?:за)?форс-?пуш\w*|(?:удали|снеси|грохни)(?:\s+\S+){0,2}\s+(?:ветк|бранч)\w*"
              r"(?:\s+\S+)?\s+(?:на|с|со|из|в)\s+(?:origin|remote|ремоут\w*|гитхаб\w*|github|сервер\w*|"
-             r"удал[её]нн\w*)|(?:за)?пуш\w*(?:\s+\S+)?\s+(?:в|на)\s+" + BASE_WORDS +
-             r"|" + POUR + r"(?:\s+\S+){0,2}\s+(?:в|на)\s+" + BASE_WORDS,
+             r"удал[её]нн\w*)",
+    # a push to the base branch that rewrites nothing: «запушь в мейн», «залей в мейн»
+    "push-main": r"(?:за)?пуш\w*(?:\s+\S+)?\s+(?:в|на)\s+" + BASE_WORDS +
+                 r"|" + POUR + r"(?:\s+\S+){0,2}\s+(?:в|на)\s+" + BASE_WORDS,
     "history": r"сбрось|откати|подтяни|спулль|(?:верни|достань|примени|восстанови)(?:\s+\S+)?\s+"
                r"(?:ст[еэ]ш\w*|stash)|(?:почисти|очисти)(?:\s+\S+){0,2}\s+(?:рабоч\w+|дерев\w*|"
                r"worktree|untracked)|выкинь(?:\s+\S+){0,2}\s+изменени\w*",
-    "branch-delete": r"(?:удали|снеси|грохни)(?:\s+\S+){0,2}\s+(?:ветк\w*|бранч\w*)",
+    "branch-delete": r"(?:удали|удаляй|снеси|сноси|грохни)(?:\s+\S+){0,2}\s+(?:ветк\w*|бранч\w*)",
+    "worktree-remove": r"(?:удали|удаляй|снеси|сноси|грохни|убери)(?:\s+\S+){0,2}\s+"
+                       r"(?:ворктри|worktree)\w*",
     "merge-local": POUR + r"(?:\s+" + NOT_PR + r"\S+){0,2}\s+(?:в|на)\s+" + BASE_WORDS + r"|"
                    r"(?:с|за)?мерд?ж(?:и|ни)?(?:\s+" + NOT_PR + r"\S+)?\s+(?:в|на)\s+" +
                    BASE_WORDS,
@@ -462,6 +557,7 @@ RU_IMPERATIVE = {
     "tracker": r"назначь\w*(?!(?:\s+\S+)?\s+(?:встреч|созвон|митинг|событи)\w*)|"
                r"(?:обнови|поправь|измени|перепиши)\s+описани\w*(?:\s+(?:к|у|в|для))?\s+" +
                PR_WORDS,
+    "tracker-tag": TRACKER_TAG.format(verb=r"поставь|добавь|убери|сними|повесь|навесь"),
     # a message with somewhere to go: a letter, a chat, «отправь сообщение» — not «напиши
     # сообщение коммита»; a meeting, or an event in the calendar — not «добавь событие в лог»
     "send": r"(?:отправь|пошли|перешли|ответь|напиши)(?:\s+\S+){0,2}\s+(?:(?:на\s+)?письм\w*|"
@@ -506,6 +602,9 @@ RU_INFINITIVE = {  # only with a polite marker or «не забудь»
     "push": r"(?:за)?пуш(?:ить|нуть)",
     "status": r"перевести(?:\s+\S+){0,3}\s+(?:в|на)\s+(?:\S+\s+)?(?:ревью|review|работу|done)",
     "create-task": r"(?:создать|завести)(?:\s+\S+){0,2}\s+(?:задач\w*|тикет\w*|issue\w*)",
+    "tracker-tag": TRACKER_TAG.format(verb=r"поставить|добавить|убрать|снять|повесить"),
+    "worktree-remove": r"(?:удалить|снести|убрать)(?:\s+\S+){0,2}\s+(?:ворктри|worktree)\w*",
+    "branch-delete": r"(?:удалить|снести)(?:\s+\S+){0,2}\s+(?:ветк|бранч)\w*",
 }
 # An English verb orders a git action only with a git object: "commit it", "push the changes",
 # "revert that commit" — not "revert these functions" or "reset the counter".
@@ -524,8 +623,8 @@ EN_IMPERATIVE = {  # must start the list item
     "push": r"push" + EN_TAIL,
     "pr": r"(?:open|create|raise|file)\s+(?:a\s+|the\s+)?(?:pr|pull\s+request|mr|merge\s+request)",
     "merge": r"merge\s+(?:the\s+|this\s+)?(?:pr|pull\s+request)",
-    "force": r"force[- ]?push|push(?:\s+\S+){0,2}\s+(?:to|into)\s+(?:origin/)?" + BASE_WORDS +
-             r"(?![\w'])|delete\s+(?:the\s+|this\s+|that\s+|my\s+)*(?:remote\s+branch(?:es)?|"
+    "push-main": r"push(?:\s+\S+){0,2}\s+(?:to|into)\s+(?:origin/)?" + BASE_WORDS + r"(?![\w'])",
+    "force": r"force[- ]?push|delete\s+(?:the\s+|this\s+|that\s+|my\s+)*(?:remote\s+branch(?:es)?|"
              r"branch(?:es)?(?:\s+\S+)?\s+(?:on|from|in)\s+(?:the\s+)?(?:origin|remote|github|"
              r"gitlab|server))(?![\w-])",
     # "pull the latest" is no reset: it names what to bring in, not a history rewrite
@@ -534,6 +633,8 @@ EN_IMPERATIVE = {  # must start the list item
                r"stash\s+pop|discard\s+(?:(?:the|my|all|local)\s+)*changes",
     "branch-delete": r"delete\s+(?:the\s+|this\s+|that\s+|my\s+|local\s+)*branch(?:es)?"
                      r"(?![\w-])(?!\s+protection)",
+    "worktree-remove": r"(?:delete|remove)\s+(?:the\s+|this\s+|that\s+|my\s+|these\s+|those\s+|"
+                       r"all\s+)*worktrees?(?![\w-])",
     "merge-local": r"merge(?:\s+(?!(?:pr|pull|mr|merge)(?![\w-]))\S+){0,2}\s+(?:to|into)\s+"
                    r"(?:origin/)?" + BASE_WORDS + r"(?![\w'])",
     "status": r"(?:move|set|change|mark|close|reopen)(?:\s+\S+){0,3}\s+(?:status|"
@@ -542,6 +643,9 @@ EN_IMPERATIVE = {  # must start the list item
     "tracker": r"(?:update|edit|rewrite)\s+(?:the\s+)?(?:pr|pull\s+request|mr)\s+"
                r"(?:description|body)|assign\s+(?:the\s+|this\s+)?(?:task|issue|ticket)|assign\s+(?:it\s+|this\s+|"
                r"(?:the\s+|this\s+)?(?:task|issue|ticket)\s+)?to\s+me(?![\w'])",
+    # a tag or label of the task: "add the bug tag", "remove the label"
+    "tracker-tag": r"(?:add|remove|set|put)\s+(?:the\s+|a\s+|an\s+)?(?!git\s)(?:[\w-]+\s+)?"
+                   r"(?:tag|label)s?(?![\w-])",
     "send": r"(?:send|forward|reply\s+to)\s+(?:the\s+|an?\s+|this\s+|that\s+|my\s+)?(?:e-?mail|"
             r"mail|message|reply|invite|invitation)|post\s+(?:it\s+|this\s+|that\s+)?(?:to|in|on)\s+"
             r"(?:the\s+)?(?:slack|discord|teams|telegram|channel|chat)|(?:create|schedule|book|"
@@ -585,15 +689,39 @@ SQUASH = re.compile(r"(?<![\w-])(?:засквошь|сквошни|схлопн�
 BARE = {"коммит": "commit", "commit": "commit", "пуш": "push", "push": "push", "pr": "pr",
         "пр": "pr", "pull request": "pr", "пулл реквест": "pr", "пул реквест": "pr",
         "пулреквест": "pr", "mr": "pr", "мр": "pr", "merge request": "pr"}
+TAG_TASK = re.compile(r"задач|тикет|таск|issue|task|ticket|кликап|clickup|jira|джир|трекер|"
+                      r"tracker|линеар|linear")
+TAG_ELSEWHERE = re.compile(r"(?<![\w])(?:лог|логи|log|logs|кнопк\w*|button\w*|ос[иьяейю]|осям|"
+                           r"axis|график\w*|chart|html|xml|readme|файл\w*|file\w*|код\w*|code|"
+                           r"разметк\w*|шаблон\w*|template\w*|верстк\w*|заголов\w*|header\w*|"
+                           r"script|alt|div|span|text|текст\w*|врем\w*|time\w*|timestamp\w*|"
+                           r"ui|форм\w*|form\w*|поле|пол[яюе]|field\w*|svg|css|jsx|xaml|"
+                           r"компонент\w*|component\w*|сцен\w*|scene\w*|префаб\w*|prefab\w*|"
+                           r"docker\w*|образ\w*|image\w*|git|гит|релиз\w*|release\w*|"
+                           r"версии|version\w*|коммит\w*|commit\w*)(?![\w])|<")
+
+
+def tag_order(sentence):
+    """Whether a tag phrase in `sentence` is about a tracker task: the task is named (a word or
+    its id / link), or nothing around it speaks of code, UI, a log or a git tag."""
+    return bool(TAG_TASK.search(sentence) or status_refs(sentence)) or \
+        not TAG_ELSEWHERE.search(sentence)
+
+
+DELETE_VERB = re.compile(r"(?:удали|удаляй|снеси|сноси|грохни|убери)(?![\w-])")
 SEGMENT_STATUS = re.compile(r"^(?:\S+\s+)?(?:(?:probe|fix|full)\s+)?в\s+(?:ревью|review|работу)$")
 
 TAGS = {"commit": "commit", "merge-local": "merge-local", "push": "push", "pr": "pr",
-        "merge": "merge", "force-push": "force", "reset": "history",
-        "delete-branch": "branch-delete",
+        "merge": "merge", "force-push": "force", "push-main": "push-main", "reset": "history",
+        "remove-worktree": "worktree-remove", "delete-branch": "branch-delete",
         "status": "status", "create-task": "create-task", "tracker-edit": "tracker", "send": "send",
         "delete-task": "destructive", "delete-comment": "delete"}
 # [reset] keeps granting a branch delete, as SKILL.md describes it ("deleting a branch")
 TAG_ALSO = {"reset": {"branch-delete"}}
+# narrower actions a wider grant also covers: a plain push to a base branch is within a force
+# grant ([force-push], «запушь в мейн»), a worktree remove within a history grant ([reset]).
+# A call of the narrow kind uses its own grant first, then the wider one
+COVERED_BY = {"push-main": "force", "worktree-remove": "history", "tracker-tag": "tracker"}
 # [publish] and [repo-admin] grant the objects their option's label names; naming none grants nothing
 LABEL_OBJECTS = {
     "publish": {
@@ -617,9 +745,14 @@ REPO_ADMIN = {"repo-admin-settings", "repo-admin-secrets", "repo-admin-ci",
               "repo-admin-protection", "repo-admin-delete"}
 # create-task is not used up: one command covers the batch of tasks the dialog agreed on, which a
 # tracker without a bulk operator creates one call per task
-CONSUMED_BY_USE = {"commit", "merge-local", "push", "pr", "merge", "force", "publish-release",
-                   "publish-repo", "publish-gist", "history", "branch-delete", "status", "tracker", "destructive",
-                   "delete", "send"} | REPO_ADMIN
+CONSUMED_BY_USE = {"commit", "merge-local", "push", "pr", "merge", "force", "push-main",
+                   "publish-release", "publish-repo", "publish-gist", "history", "worktree-remove",
+                   "branch-delete", "status", "tracker", "tracker-tag", "destructive", "delete",
+                   "send"} | REPO_ADMIN
+# actions one call may perform on several objects at once, as one use: the branches, worktrees
+# or commits a command named (`git worktree remove a && git worktree remove b`). Every other
+# action is one per call — a reset and a clean, two pushes, two tracker edits are two commands
+MULTI_OBJECT = {"branch-delete", "worktree-remove", "commit"}
 
 
 def normalize_text(s):
@@ -660,7 +793,7 @@ def detect(text):
         if COND.search(sent) or CANCEL.search(sent):
             continue
         sent = re.sub(r"(?<![\w'])потом(?=\s*(?:[,.;!?]|$))", " позже", sent)
-        added, at_start, no_push = set(), set(found), False
+        added, at_start, no_push, del_verb = set(), set(found), False, None
         question = sent.rstrip().endswith("?")
         polite = bool(POLITE.search(sent))
         sent_negative = bool(NEG.search(REMIND.sub(" ", sent)) or DEFER.search(sent))
@@ -674,7 +807,7 @@ def detect(text):
                 if TAIL.fullmatch(LEAD.sub("", seg_clean.strip()).strip()):
                     found -= added  # «запушь, но не сейчас»: the tail cancels the item before it
                 no_push = no_push or bool(re.search(r"пуш|push", seg_clean))
-                added = set()
+                added, del_verb = set(), None
                 continue
             before = set(found)
             core = LEAD.sub("", seg_clean.strip()).strip()
@@ -683,8 +816,9 @@ def detect(text):
                 if m and not question and LITERAL_ARGS.fullmatch(core[m.end():]):
                     found.add(action)
                     args = core[m.end():].split()
-                    if action == "push" and push_kind(args, look=False) == "force":
-                        found.add("force")
+                    kind = push_kind(args, look=False) if action == "push" else None
+                    if kind in {"force", "push-main"}:
+                        found.add(kind)
             for action, pattern in RU_IMPERATIVE.items():
                 if re.search(r"(?<![\w-])(?:" + pattern + r")(?![\w-])", core):
                     found.add(action)
@@ -701,11 +835,22 @@ def detect(text):
                 found.add("status")
             if core in BARE and not question and not sent_negative:
                 found.add(BARE[core])
+            if "tracker-tag" in found - before and not tag_order(sent):
+                found.discard("tracker-tag")  # «добавь метку времени в лог», "add a script tag"
+            if found == before and del_verb and not question:
+                # «удали ворктри и ветки»: the list goes on under the delete verb before it
+                for action in ("branch-delete", "worktree-remove"):
+                    if re.search(r"(?<![\w-])(?:" + RU_IMPERATIVE[action] + r")(?![\w-])",
+                                 del_verb + " " + core):
+                        found.add(action)
             if "commit" in found - before and SQUASH.search(core):
                 found.add("history")  # squashing several commits needs reset --soft
+            verb = DELETE_VERB.match(core)
+            del_verb = verb.group(0) if verb and found != before else (
+                del_verb if found != before else None)
             added = found - before
         if no_push:  # «залей в мейн, но не пушь»: the merge stays local, the PR unmerged
-            found -= {"push", "force", "merge"} - at_start
+            found -= {"push", "force", "push-main", "merge"} - at_start
     return found
 
 
@@ -853,8 +998,8 @@ def commit_command(text):
         grants.add("push")
     if "pr" in keys:
         grants.add("pr")
-    if "main" in keys:  # the push to main ("force") only with the push: `main local` is local
-        grants |= {"merge-local", "force"} if "push" in grants else {"merge-local"}
+    if "main" in keys:  # the push to main only with the push: `main local` is local
+        grants |= {"merge-local", "push-main"} if "push" in grants else {"merge-local"}
     return grants
 
 
@@ -909,17 +1054,16 @@ def is_queued(entry):
 MAX_QUEUED = 8
 
 
-def scan_back(transcript_path, max_bytes=64 << 20):
-    """Return (human_entry or None, entries after it in order, saw_origin, truncated).
+MAX_CARRIED = 3  # typed messages a command is carried through: its own and two more
 
-    A message the user queued while the model was busy does not end the scan: the scan goes on to
-    the message typed before it, and the queued ones stay in the entries, where they were read."""
-    after, saw_origin, human, queued = [], False, None, 0
+
+def entries_back(transcript_path, max_bytes, info):
+    """The transcript's entries, last first. `info["start"]` is set once the start is read."""
     with open(transcript_path, "rb") as f:
         f.seek(0, 2)
         pos = size = f.tell()
         tail = b""
-        while pos > 0 and size - pos < max_bytes and human is None:
+        while pos > 0 and size - pos < max_bytes:
             step = min(1 << 20, pos)
             pos -= step
             f.seek(pos)
@@ -929,25 +1073,98 @@ def scan_back(transcript_path, max_bytes=64 << 20):
                 if not raw.strip():
                     continue
                 try:
-                    entry = json.loads(raw)
+                    yield json.loads(raw)
                 except ValueError:
                     continue
-                if "origin" in entry or "origin" in (entry.get("attachment") or {}):
-                    saw_origin = True
-                if is_human(entry):
-                    if is_queued(entry) and queued < MAX_QUEUED:
-                        queued += 1
-                        after.append(entry)
-                        continue
-                    human = entry
-                    break
-                if entry.get("type") in {"assistant", "user"} and not entry.get("isSidechain"):
-                    after.append(entry)
+    info["start"] = pos == 0
+
+
+def ticket_skill_call(entry):
+    """Whether an assistant entry invokes the ticket skill (Skill tool)."""
+    content = entry.get("message", {}).get("content") if entry.get("type") == "assistant" else None
+    return isinstance(content, list) and any(
+        isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "Skill" and
+        isinstance(b.get("input"), dict) and re.search(r"(?:^|:)ticket$",
+                                                      str(b["input"].get("skill", "")))
+        for b in content)
+
+
+def scan_back(transcript_path, max_bytes=64 << 20, carry=False):
+    """Return (human_entry or None, entries after it in order, saw_origin, truncated, proposals).
+
+    A message the user queued while the model was busy does not end the scan: the scan goes on to
+    the message typed before it, and the queued ones stay in the entries, where they were read.
+
+    `proposals` maps id() of each typed message read to the text of the model's last reply
+    before it (the text blocks after its last tool call), where a bare consent finds what it
+    agrees to.
+
+    With `carry`, a typed message that says nothing about a gated action (`carries_over`) does
+    not end the scan either: the command before it still stands. The scan goes on to the typed
+    message before it — at most MAX_CARRIED typed messages in all, never past a model-invoked
+    /ticket — and the message it went past stays in the entries, marked `_carried`."""
+    after, saw_origin, human, queued, typed = [], False, None, 0, 0
+    proposals, info = {}, {}
+    capture, parts, held = None, [], []  # the typed message whose preceding reply is read
+    checkpoint = None  # (len(after) before it, the last message carried past)
+
+    def fall_back():
+        nonlocal after, human
+        after, human = after[:checkpoint[0]], checkpoint[1]
+        human.pop("_carried", None)
+
+    stopped = False
+    for entry in entries_back(transcript_path, max_bytes, info):
+        if "origin" in entry or "origin" in (entry.get("attachment") or {}):
+            saw_origin = True
+        if capture is not None:
+            if entry.get("isSidechain"):
+                continue
+            content = entry.get("message", {}).get("content")
+            if entry.get("type") == "assistant":
+                if not (isinstance(content, list) and any(
+                        isinstance(b, dict) and b.get("type") == "tool_use" for b in content)):
+                    parts.append(blocks_text(content))  # the reply's text, read backwards
+                    held.append(entry)
+                    continue
+            elif entry.get("type") != "user" and not is_human(entry):
+                continue  # system lines, progress, attachments: not part of the reply
+            # the reply before `capture` is read: go on past it, or stop there
+            proposals[id(capture)] = "\n".join(reversed(parts))
+            if not (carry and typed < MAX_CARRIED and
+                    carries_over(capture, proposals[id(capture)]) and
+                    not any(ticket_skill_call(e) for e in after)):
+                stopped = True
+                break
+            checkpoint = (len(after), capture)
+            capture["_carried"] = True
+            after.append(capture)
+            after.extend(held)
+            human, capture, parts, held = None, None, [], []
+        if is_human(entry):
+            if is_queued(entry) and queued < MAX_QUEUED:
+                queued += 1
+                after.append(entry)
+                continue
+            typed += 1
+            human = capture = entry
+            continue
+        if entry.get("type") in {"assistant", "user"} and not entry.get("isSidechain"):
+            if checkpoint and ticket_skill_call(entry):
+                fall_back()  # never carried past a /ticket the model invoked
+                stopped = True
+                break
+            after.append(entry)
+    if capture is not None and not stopped:  # the transcript (or the window) starts here
+        proposals[id(capture)] = "\n".join(reversed(parts))
+    if human is None and checkpoint:  # carried, but no command before it: the last one stands
+        fall_back()
     after.reverse()
-    if human is None and queued and pos == 0:  # the transcript starts with a queued message
+    start = info.get("start", True)
+    if human is None and queued and start:  # the transcript starts with a queued message
         first = next(i for i, e in enumerate(after) if is_queued(e))
         human, after = after[first], after[first + 1:]
-    return human, after, saw_origin, human is None and pos > 0
+    return human, after, saw_origin, human is None and not start, proposals
 
 
 STOP = re.compile(r"(?<![\w'])(?:подожди\w*|погоди\w*|стой(?:те)?|wait|hold|отставить|halt)"
@@ -963,7 +1180,8 @@ GATED_WORDS = re.compile(r"(?:комм?ит|commit|мерд?ж|merge|пуш|push
                          r"\bпр\b|пулл|pull|реквест|request|статус|status|ревью|review|сброс|"
                          r"reset|подтян|стэш|стеш|stash|откат|revert|restore|clean|удали|delete|"
                          r"коммент|comment|пост|post|опубликуй|publish|задач|task|ветк|branch|"
-                         r"main|master|мейн|мастер)")
+                         r"main|master|мейн|мастер|удал|ворктри|worktree|\bтег|\bметк|\blabel|"
+                         r"\btag)")
 
 
 # a change of plan, whatever it names: the user takes the step over, wants something done or
@@ -1025,6 +1243,237 @@ def revokes(text):
     return False
 
 
+# A bare consent — the whole message, punctuation aside — agrees to what the model's reply right
+# before it proposed. A verb of its own narrows it: «удаляй» agrees only to the deletions offered.
+CONSENT_WORDS = {
+    "да": None, "ага": None, "угу": None, "давай": None, "давайте": None, "делай": None,
+    "делайте": None, "делаем": None, "ок": None, "окей": None, "ok": None, "okay": None,
+    "го": None, "go": None, "yes": None, "yep": None, "yeah": None, "sure": None, "lgtm": None,
+    "принимаю": None, "принято": None, "согласен": None, "согласна": None, "конечно": None,
+    "поехали": None, "вперед": None, "do it": None, "go ahead": None,
+    "удаляй": "delete", "удаляйте": "delete", "удали": "delete", "удалите": "delete",
+    "сноси": "delete", "снеси": "delete",
+}
+CONSENT_FAMILY = {"delete": {"worktree-remove", "branch-delete"}}
+CONSENT = re.compile(r"(?:" + "|".join(sorted(map(re.escape, CONSENT_WORDS), key=len,
+                                              reverse=True)) + r")")
+
+# What a reply proposes. An action counts only where the reply offers it: the last question
+# («Запушить сейчас?», «Удалить ворктри и временные ветки?») with the action the object of a
+# proposing verb — an infinitive or a first-person future («закоммичу?») — or a line that says
+# it waits for the user's command («Готово по команде: коммит · push · PR · статус → «in
+# review»», «Удалить ворктри и временные ветки — по команде»), where nouns count too. A noun in a
+# question about something else («Пуш упал — посмотреть лог?», «Показать ссылку на PR?») offers
+# nothing, nor a statement («Могу посмотреть историю коммитов.»). A negated item («без пуша», «не
+# буду пушить») offers nothing; an alternative anywhere in the reply («… или …», "or") makes it
+# offer nothing at all. `>` quoted lines, fenced code and quotations are not read.
+ALTERNATIVE = re.compile(r"(?<![\w'])(?:или|либо|or)(?![\w'])")
+BY_COMMAND = re.compile(r"(?<![\w'])(?:по\s+(?:твоей\s+|вашей\s+)?команд\w*|on\s+your\s+"
+                        r"(?:command|word|go))(?![\w'])")
+OFFER_SPLIT = re.compile(r"\s*(?:[,;:—–&+·•|]|\s-\s|(?<![\w'])(?:и|а|затем|потом|then|and)"
+                         r"(?![\w']))\s*|\s+(?=(?:без|without)\s)")  # «закоммитить без пуша»
+OFFER_LEAD = (r"^(?:(?:можно|могу|давай|давайте|хочешь|хотите|тогда|сейчас|теперь|дальше|сразу|"
+              r"ещ[её]|также|ли|мне|я|ну|итак|так|готово?|готов[ыа]?)\s+)*")
+# an English verb is an offer only after words that make it one: "should I push?", "next: push
+# to main?" — "Push failed — show the log?" names the push as a noun
+EN_LEAD = (r"^(?:(?:ok|okay|so|then|now|also|and)\s+)*(?:shall\s+i|should\s+i|can\s+i|may\s+i|"
+           r"(?:do\s+you\s+)?want\s+me\s+to|ok\s+to|ready\s+to|next|i'?ll|i\s+will)\s+"
+           r"(?:(?:also|then|now|just)\s+)?")
+EN_FOLLOW = r"^(?:(?:also|then|and|now)\s+)*"  # the next item of a list an English lead began
+# a line that waits for the user's command: «Готово по команде: …», «… — по команде»
+OFFER_LINE = re.compile(r"^готово\s+по\s+(?:твоей\s+|вашей\s+)?команде\s*:|[—–-]\s*по\s+"
+                        r"(?:твоей\s+|вашей\s+)?команде\s*[.!]?$")
+STATUS_WORDS = (r"(?:ревью|review|работу|progress|done|готово|qa|тест\w*|closed|закрыт\w*|"
+                r"in\s+review|in\s+progress)")
+VERB_OFFERS = {  # a proposing verb (infinitive, first-person future) and its object
+    "commit": r"(?:за)?комм?ит(?:ить|нуть)|(?:за)?комм?ичу|(?:сделать|сделаю|создать|создам)\s+"
+              r"коммит\w*",
+    "push": r"(?:за)?пуш(?:ить|нуть|у)",
+    "push-main": r"(?:за)?пуш(?:ить|нуть|у)(?:\s+\S+){0,2}\s+(?:в|на)\s+(?:origin/)?" + BASE_WORDS,
+    "merge-local": r"(?:(?:с|за)?мерд?жить|смерд?жу|(?:в|с|за)(?:лить|лью))(?:\s+" + NOT_PR +
+                   r"\S+){0,2}\s+(?:в|на)\s+(?:origin/)?" + BASE_WORDS,
+    "merge": r"(?:(?:с|за)?мерд?жить|смерд?жу)\s+(?:\S+\s+)?(?:пр|pr|пулл\w*|pull\s+request|mr|"
+             r"мр)",
+    "pr": r"(?:открыть|создать|завести|открою|создам|заведу)\s+(?:\S+\s+)?" + PR_WORDS,
+    "status": r"(?:перевести|переведу)(?:\s+\S+){0,3}\s+(?:в|на)\s+(?:\S+\s+)?" + STATUS_WORDS +
+              r"|(?:сменить|поменять|сменю|поменяю)\s+(?:\S+\s+)?статус\w*|(?:закрыть|закрою)\s+"
+              r"(?:\S+\s+)?(?:задач|тикет|issue)\w*",
+    "worktree-remove": r"(?:удалить|удалю|снести|снесу|убрать|уберу)(?:\s+\S+){0,3}\s+"
+                       r"(?:ворктри|worktree)\w*",
+    "branch-delete": r"(?:удалить|удалю|снести|снесу)(?:\s+\S+){0,3}\s+(?:ветк|бранч)\w*",
+    "tracker-tag": TRACKER_TAG.format(verb=r"поставить|поставлю|добавить|добавлю|убрать|уберу|"
+                                       r"снять|сниму|повесить|повешу"),
+}
+EN_OFFERS = {
+    "commit": r"commit",
+    "push": r"push",
+    "push-main": r"push(?:\s+\S+){0,2}\s+(?:to|into)\s+(?:origin/)?" + BASE_WORDS,
+    "merge-local": r"merge(?:\s+" + NOT_PR + r"\S+){0,2}\s+(?:into|to)\s+(?:origin/)?" +
+                   BASE_WORDS,
+    "merge": r"merge\s+(?:the\s+)?(?:\S+\s+)?(?:pr|pull\s+request|mr)",
+    "pr": r"(?:open|create)\s+(?:a\s+|the\s+)?(?:\S+\s+)?(?:pr|pull\s+request|mr)",
+    "status": r"move(?:\s+\S+){0,3}\s+to\s+(?:\S+\s+)?" + STATUS_WORDS + r"|change\s+(?:the\s+)?"
+              r"(?:\S+\s+)?status|close\s+(?:the\s+)?(?:\S+\s+)?(?:issue|task|ticket)"
+              r"(?!\s+(?:tracker|tab|list|page|template|form)\b)",
+    "worktree-remove": r"(?:remove|delete)\s+(?:the\s+)?(?:\S+\s+)?worktrees?(?!['’]s)",
+    "branch-delete": r"(?:delete|remove)\s+(?:the\s+)?(?:\S+\s+)?branch(?:es)?(?!\s+protection)",
+    "tracker-tag": r"(?:add|remove)\s+(?:the\s+|a\s+)?(?!git\s)(?:[\w-]+\s+)?(?:tag|label)s?",
+}
+NOUN_OFFERS = {  # in a line that waits for the user's command, a noun names the action too
+    "commit": r"(?:коммит(?:а|у|ом|ы|ов)?|commit)(?!\s+[0-9a-f]{7,40}(?![\w-]))",
+    "push": r"пуш(?:а|ем)?|push",
+    "push-main": r"(?:пуш(?:а|ем)?|push)(?:\s+\S+){0,2}\s+(?:в|на|to|into)\s+(?:origin/)?" +
+                 BASE_WORDS,
+    "merge-local": r"(?:мерд?ж\w*|merge)(?:\s+" + NOT_PR + r"\S+){0,2}\s+(?:в|на|into|to)\s+"
+                   r"(?:origin/)?" + BASE_WORDS,
+    "merge": r"мерд?ж\w*\s+(?:\S+\s+)?(?:пр|pr|пулл\w*|mr|мр)",
+    "pr": PR_WORDS + r"(?=\s*$)",
+    "status": r"(?:статус\w*|перевод\w*)(?:\s+(?!(?:в|на)\s)\S+){0,2}\s*(?:→|->|в|на)\s+\S+",
+    "worktree-remove": r"удалени\w*(?:\s+\S+){0,3}\s+(?:ворктри|worktree)\w*",
+    "branch-delete": r"удалени\w*(?:\s+\S+){0,3}\s+(?:ветк|бранч)\w*",
+}
+VERB_OFFERS = {a: re.compile(OFFER_LEAD + r"(?:" + rx + r")(?![\w-])")
+               for a, rx in VERB_OFFERS.items()}
+EN_LED = {a: re.compile(EN_LEAD + r"(?:" + rx + r")(?![\w-])") for a, rx in EN_OFFERS.items()}
+EN_FOLLOWS = {a: re.compile(EN_FOLLOW + r"(?:" + rx + r")(?![\w-])") for a, rx in EN_OFFERS.items()}
+NOUN_OFFERS = {a: re.compile(OFFER_LEAD + r"(?:" + rx + r")(?![\w-])")
+               for a, rx in NOUN_OFFERS.items()}
+BEFORE = re.compile(r"(?<![\w'])(?:перед|до|before|prior\s+to)\s+\S+")
+PROPOSAL_VERB = re.compile(r"(?:удалить|удалю|снести|снесу|убрать|уберу|remove|delete)(?![\w-])")
+
+
+def reply_text(text):
+    """The part of a reply that can offer: no fenced code, no `>` quoted lines, no quotations,
+    no links; only its end, where an offer stands."""
+    text = FENCE.sub("\n", (text or "")[-2 * DETECT_EDGE:])
+    text = "\n".join(ln for ln in text.split("\n") if not ln.lstrip().startswith(">"))
+    return URL.sub(" ", QUOTED.sub(" ", text))
+
+
+def reply_sentences(text):
+    """(sentence as written, normalized) of the readable part of a reply."""
+    out = []
+    for sent in sentences(reply_text(text)):
+        norm = " ".join(re.sub(r"[*`_]+", " ", normalize_text(sent)).split())
+        if norm:
+            out.append((sent, norm))
+    return out
+
+
+def offer_sentences(text):
+    """The reply's final sentence, when it can offer: (as written, normalized, whether it is a
+    line that waits for the command). A question offers by its verbs; an offer line («Готово по
+    команде: …», «… — по команде») by nouns too. Anything after it — a question about something
+    else, a remark («Пока не стоит — CI красный.») — and the reply offers nothing."""
+    sents = reply_sentences(text)
+    if not sents:
+        return []
+    sent, norm = sents[-1]
+    if OFFER_LINE.search(norm):
+        return [(sent, norm, True)]
+    if norm.endswith("?"):
+        return [(sent, norm, False)]
+    return []
+
+
+def proposal_offer(text):
+    """(actions, task refs) a reply of the model offers, conservatively; refs: the tasks the
+    sentences offering a status change name (status_refs), as a typed status command's."""
+    if ALTERNATIVE.search(normalize_text(reply_text(text))):
+        return set(), set()
+    found, refs = set(), set()
+    for sent, norm, marked in offer_sentences(text):
+        if COND.search(BY_COMMAND.sub(" ", norm)) or CANCEL.search(norm):
+            continue
+        norm = re.sub(r"(?<![\w'])next\s*:\s*", "next ", norm)  # "Next: push to main?"
+        verb, here, en = None, set(), False
+        for raw in OFFER_SPLIT.split(norm.strip(" .!?;")):
+            seg = raw.strip(" .!?;\"'«»()")
+            if not seg or BY_COMMAND.fullmatch(seg) or OFFER_LINE.fullmatch(seg):
+                continue
+            if NEG.search(seg) or DEFER.search(seg):
+                verb = None
+                continue
+            seg = BEFORE.sub(" ", seg).strip()  # «перед коммитом прогнать e2e?» offers no commit
+            hits = {a for a, rx in VERB_OFFERS.items() if rx.match(seg)}
+            led = {a for a, rx in EN_LED.items() if rx.match(seg)}
+            followed = {a for a, rx in EN_FOLLOWS.items() if rx.match(seg)} if en else set()
+            en = en or bool(led)
+            hits |= led | followed
+            if marked:
+                hits |= {a for a, rx in NOUN_OFFERS.items() if rx.match(seg)}
+            if not hits and verb:  # «удалить ворктри и временные ветки»: the verb goes on
+                hits = {a for a, rx in VERB_OFFERS.items() if rx.match(verb + " " + seg)} & \
+                    {"worktree-remove", "branch-delete"}
+            if hits:
+                m = PROPOSAL_VERB.match(seg)
+                verb = m.group(0) if m else verb
+            if "tracker-tag" in hits and not tag_order(norm):
+                hits.discard("tracker-tag")
+            if "push-main" in hits:
+                hits.discard("push")  # «запушить в main» offers that push, not any other
+            here |= hits
+        if "status" in here:
+            refs |= status_refs(sent)
+        found |= here
+    if "merge-local" in found and "push" in found:
+        found.add("push-main")  # «мердж в main, пуш»: the push is main's
+    return found, refs
+
+
+def proposal_actions(text):
+    """The gated actions a reply of the model offers (proposal_offer)."""
+    return proposal_offer(text)[0]
+
+
+def asks_about_gated(text):
+    """Whether a reply offers or asks about a gated action: it offers one (proposal_offer), or
+    any of its questions or «по команде» lines has a word of one — the user's answer to it is
+    about that action, whatever it says («не, давай потом»)."""
+    return bool(proposal_actions(text)) or any(
+        GATED_WORDS.search(norm) for _, norm in reply_sentences(text)
+        if norm.endswith("?") or BY_COMMAND.search(norm))
+
+
+def consent_grants(text, proposal):
+    """What a bare consent («да», «давай», «принимаю», «удаляй») agrees to: (the actions the
+    model's reply right before it offered, the tasks a status offer named) — nothing when the
+    message is more than consent words or nothing was offered."""
+    words = " ".join(re.sub(r"[^\w\s]", " ", normalize_text(text or "")).split())
+    if not words or not proposal or not re.fullmatch(
+            CONSENT.pattern + r"(?:\s+" + CONSENT.pattern + r")*", words):
+        return set(), set()
+    offered, refs = proposal_offer(proposal)
+    families = {CONSENT_WORDS[w] for w in CONSENT_WORDS if CONSENT_WORDS[w] and re.search(
+        r"(?<![\w])" + re.escape(w) + r"(?![\w])", words)}
+    for family in families:
+        offered &= CONSENT_FAMILY[family]
+    return offered, (refs if "status" in offered else set())
+
+
+def consent_actions(text, proposal):
+    """The actions a bare consent agrees to (consent_grants)."""
+    return consent_grants(text, proposal)[0]
+
+
+def carries_over(entry, proposal):
+    """Whether a typed message leaves the command before it standing: it says nothing about a
+    gated action — no command, no consent to an offer, no word of a gated action (GATED_WORDS),
+    no holding back (revokes) — is no slash command («а это работает быстро?»), and does not
+    answer a reply that offered or asked about a gated action («Запушить сейчас?» → «не, давай
+    потом» replaces the command)."""
+    if is_queued(entry):
+        return False
+    raw = raw_text(entry)
+    if "<command-name>" in raw or raw.lstrip().startswith("/"):
+        return False
+    if asks_about_gated(proposal):
+        return False  # an answer to a question about a gated action: it grants or replaces
+    text = human_text(entry)
+    return not (revokes(text) or GATED_WORDS.search(normalize_text(text)) or detect(text) or
+                consent_actions(text, proposal))
+
+
 # a call a hook or the permission flow stopped before it ran
 NOT_RUN = re.compile(r"\[ticket guard\] Blocked|^PreToolUse:|hook error|"
                      r"Permission to use \S+ (?:has been|was) denied", re.I | re.M)
@@ -1064,6 +1513,72 @@ def executed(block, call=None):
     return False
 
 
+def branch_delete_failed(call, block):
+    """Whether git refused every branch a shell call's `git branch -d / -D` named, so nothing
+    was deleted: the command is nothing but `git branch -d|-D|--delete [-f] <names>` calls
+    (`git -C <dir>` and `cd <dir>` allowed, joined by `;` / `&&` / new lines — no -q, no
+    redirect, no other program that could print), every named branch has git's own refusal
+    line («error: the branch 'x' is not fully merged», «error: branch 'x' not found.», «error:
+    cannot delete branch 'x' …»), and no «Deleted branch» line. A partial success uses it up."""
+    if call.get("name") not in {"Bash", "Monitor"}:
+        return False
+    command = str((call.get("input") or {}).get("command") or "")
+    if re.search(r"[`$<>|(){}]|\\", command):
+        return False
+    try:
+        tokens = lex(command.replace("\n", " ; "))
+    except ValueError:
+        return False
+    segments, seg = [], []
+    for t in tokens + [";"]:
+        if t in {";", "&&"}:
+            if seg:
+                segments.append(seg)
+            seg = []
+        elif set(t) <= set(";&|()<>"):
+            return False
+        else:
+            seg.append(t)
+    names = []
+    for seg in segments:
+        if seg[0] == "cd" and len(seg) == 2:
+            continue
+        rest = seg[1:]
+        if seg[0] != "git":
+            return False
+        if rest[:1] == ["-C"] and len(rest) > 2:
+            rest = rest[2:]
+        if rest[:1] != ["branch"]:
+            return False
+        flags = [a for a in rest[1:] if a.startswith("-")]
+        if not flags or not set(flags) <= {"-d", "-D", "--delete", "-f", "--force"} or \
+                not set(flags) & {"-d", "-D", "--delete"}:
+            return False
+        names += [a for a in rest[1:] if not a.startswith("-")]
+    text = result_text(block)
+    if not names or re.search(r"^Deleted branch ", text, re.M):
+        return False
+    return all(re.search(r"^error: (?:(?:the )?branch '" + re.escape(n) + r"' (?:is )?not "
+                         r"(?:fully merged|found)|[Cc]annot delete branch '" + re.escape(n) +
+                         r"')", text, re.M) for n in names)
+
+
+def branch_delete_ran(block, call):
+    """Whether a shell call that failed as a whole (`executed` false) still ran its branch
+    delete: `git branch -D a b` exits 1 when b is missing, a deleted all the same. For the branch
+    delete alone, its output decides (branch_delete_failed), never the exit status; the call's
+    other gated steps keep the exit-status rule (`git branch -D x && git push` with a rejected
+    push keeps the push)."""
+    if call.get("name") not in {"Bash", "Monitor"} or not block.get("is_error"):
+        return False
+    text = result_text(block).lstrip()
+    if text.startswith(("The user doesn't want to proceed", "[Request interrupted by user")) or \
+            NOT_RUN.search(text[:2000]):
+        return False
+    return any(g[0] == "branch-delete" for g in classify_shell(
+        (call.get("input") or {}).get("command") or "", None))
+
+
 def error_is_own(command):
     """Whether a failed shell command's exit status can only come from a step that did nothing:
     one simple command, or an `&&` chain whose gated step is the last one (redirects allowed). In `git push; false`
@@ -1096,7 +1611,11 @@ def error_is_own(command):
             segment.append(token)
     if not segment:
         return False
-    return not any(classify_shell(shlex.join(seg), None) for seg in segments)
+    # a branch delete before the failing step is judged by its output (branch_delete_ran), so
+    # it does not make the failure someone else's: `git branch -D x && git push` rejected keeps
+    # the push
+    return not any(g[0] != "branch-delete" for seg in segments
+                   for g in classify_shell(shlex.join(seg), None))
 
 
 def unprefix(text):
@@ -1109,12 +1628,14 @@ def result_text(block):
 
 
 def read_authorization(transcript_path, cwd):
-    """Replay what happened since the user's latest message.
+    """Replay what happened since the user's latest message — or since the command it carries
+    over: up to two later typed messages that say nothing about a gated action leave an earlier
+    command standing until it is carried out (scan_back, carries_over).
 
     Returns (human_text, actions, approved_comments, used_comments, unseen_comments, failure)."""
     if not transcript_path or not os.path.isfile(transcript_path):
         return None, set(), set(), set(), set(), "no transcript to read the user's command from"
-    human, after, saw_origin, truncated = scan_back(transcript_path)
+    human, after, saw_origin, truncated, proposals = scan_back(transcript_path, carry=True)
     if human is None:
         if truncated:
             failure = "the user's latest message is beyond the guard's scan window"
@@ -1130,10 +1651,14 @@ def read_authorization(transcript_path, cwd):
     ordered = commit_command(raw_text(human)) if human else None
     if ordered is not None:
         typed = ordered
+    # a bare consent («да», «принимаю», «удаляй») to what the reply before it offered
+    consent, consent_refs = consent_grants(text, proposals.get(id(human))) if text and \
+        not typed and ordered is None else (set(), set())
+    typed = typed | consent
     actions = set(typed)
     # the push a model-invoked commit skill adds, once per command; a typed commit command
-    # (/kensei-toolkit:commit) has settled the push itself
-    skill_push = ordered is not None
+    # (/kensei-toolkit:commit) has settled the push itself, and a consent agrees to the offer only
+    skill_push = ordered is not None or bool(consent)
     # «не пушь», «пуш потом», «только закоммить», «локально»: no skill push
     said_push = bool(text and (PUSH_WORD.search(text) or NO_PUSH_ARGS.search(text)))
     approved, used, unseen = set(), set(), set()
@@ -1151,14 +1676,19 @@ def read_authorization(transcript_path, cwd):
             actions.discard(action)
 
     if "status" in typed:
-        refs = status_refs(text)
+        refs = consent_refs if "status" in consent else status_refs(text)
         open_status = 0 if refs else 1
-    # a typed /ticket <task> takes that task into work: one status change of it
-    refs |= (ticket_start(raw_text(human)) or set()) if human else set()
+    # a typed /ticket <task> takes that task into work: one status change of it — right then
+    # (Step 2), so it does not carry over a later message
+    if human and not any(e.get("_carried") for e in after):
+        refs |= ticket_start(raw_text(human)) or set()
     shown =unprefix(normalize_comment("\n".join(
         blocks_text(e["message"].get("content")) for e in after if e.get("type") == "assistant")))
     calls, replay = {}, {"replay": True}
     for entry in after:
+        if entry.get("_carried"):  # a later message that left the command standing
+            text = human_text(entry)
+            continue
         if is_queued(entry):  # queued mid-turn: adds its orders, or holds everything back
             text = queued_text = human_text(entry)
             said_push = said_push or bool(PUSH_WORD.search(queued_text)
@@ -1205,10 +1735,29 @@ def read_authorization(transcript_path, cwd):
             for b in content:
                 if isinstance(b, dict) and b.get("type") == "tool_result":
                     call = calls.get(b.get("tool_use_id"))
-                    if not call or not executed(b, call):
+                    if not call:
                         continue
+                    only_delete = not executed(b, call)  # failed: at most its branch delete ran
+                    if only_delete and not branch_delete_ran(b, call):
+                        continue
+                    done_here = set()  # one call uses each grant once, however many objects
                     for item in classify(call.get("name", ""), call.get("input") or {}, cwd,
                                          state=replay):
+                        action = item[0]
+                        if only_delete and action != "branch-delete":
+                            continue
+                        if action in COVERED_BY and action not in actions:
+                            action = COVERED_BY[action]  # done under the wider grant
+                        if action == "branch-delete" and branch_delete_failed(call, b):
+                            continue  # git refused every branch: nothing was deleted
+                        if action in CONSUMED_BY_USE and action != "status":
+                            if action not in done_here or action not in MULTI_OBJECT:
+                                done_here.add(action)
+                                use(action)
+                        elif action == "base-sync" and "merge-local" not in actions:
+                            if "commit" not in done_here:  # under merge-local it is the merge's
+                                done_here.add("commit")
+                                use("commit")
                         if item[0] == "status":
                             hit = next((r for r in sorted(refs) if ref_matches(
                                 r, item[2] if len(item) > 2 else [])), None)
@@ -1216,10 +1765,6 @@ def read_authorization(transcript_path, cwd):
                                 refs.discard(hit)  # that named task is done
                             else:
                                 open_status = max(0, open_status - 1)
-                        elif item[0] in CONSUMED_BY_USE:
-                            use(item[0])
-                        elif item[0] == "base-sync" and "merge-local" not in actions:
-                            use("commit")  # under merge-local it is part of the merge
                         elif item[0] == "comment":
                             for t in comment_candidates(item):
                                 used.add(normalize_comment(t))
@@ -1454,8 +1999,10 @@ PUSH_OPTS_WITH_VALUE = {"-o", "--push-option", "--repo", "--receive-pack", "--ex
 
 
 def push_kind(rest, cwd=None, dash_c=None, look=True, branch=None):
-    """"push", "force" (rewrites or targets a base branch) or None (a dry run). `branch`: the
-    branch an earlier `git switch` of the same command moved to."""
+    """"push", "push-main" (a push to a base branch that rewrites nothing), "force" (rewrites,
+    deletes or widens: --force*, --delete, --mirror, --all, --tags, +refspec, :ref, a matching
+    push to every branch) or None (a dry run). `branch`: the branch an earlier `git switch` of
+    the same command moved to."""
     rest = expand_flags(rest, "push")
     flags = [a for a in rest if a.startswith("-")]
     if {"--dry-run", "-n"} & set(flags):
@@ -1476,18 +2023,25 @@ def push_kind(rest, cwd=None, dash_c=None, look=True, branch=None):
     if repo_opt and not positional:
         positional = [repo_opt]
     bases = base_set(cwd, dash_c) if look else BASE_BRANCHES
-    for spec in positional[1:]:
-        dst = spec.split(":", 1)[-1]
-        if spec.startswith(("+", ":")) or dst.replace("refs/heads/", "") in bases:
-            return "force"
+    if any(spec.startswith(("+", ":")) for spec in positional[1:]):
+        return "force"
+    if any(spec.split(":", 1)[-1].replace("refs/heads/", "") in bases
+           for spec in positional[1:]):
+        return "push-main"
     if not look:
         return "push"
     head = branch or git_query(["symbolic-ref", "-q", "--short", "HEAD"], cwd, dash_c)
+    remote = push_remote(positional[:1], head, cwd, dash_c)
+    if re.fullmatch(r"[\w./-]+", remote) and (git_query(
+            ["config", "--bool", "--get", f"remote.{remote}.mirror"], cwd, dash_c) or "") == "true":
+        return "force"  # remote.<r>.mirror: every ref, deletions included, as --mirror
     if all(p in {"HEAD", "@"} for p in positional[1:]) and head in bases:
-        return "force"  # no destination named and the checkout is on the base branch
-    if any(names_base(d, bases) or d == "*" for d in configured_destinations(
-            positional[:1], positional[1:], head, cwd, dash_c)):
-        return "force"  # the repository's own settings send this push to a base branch
+        return "push-main"  # no destination named and the checkout is on the base branch
+    configured = configured_destinations(positional[:1], positional[1:], head, cwd, dash_c)
+    if "*" in configured:
+        return "force"  # a matching push or a refspec that reaches every branch
+    if any(names_base(d, bases) for d in configured):
+        return "push-main"  # the repository's own settings send this push to a base branch
     return "push"
 
 
@@ -1514,6 +2068,17 @@ def refspec_map(src, spec, head=None):
     return None
 
 
+def push_remote(remote, head, cwd, dash_c):
+    """The remote a push goes to: the one named (`remote`, a list of at most one), else
+    branch.<head>.pushRemote, remote.pushDefault, branch.<head>.remote, origin."""
+    if remote:
+        return remote[0]
+    return (head and git_query(["config", "--get", f"branch.{head}.pushRemote"], cwd, dash_c) or
+            git_query(["config", "--get", "remote.pushDefault"], cwd, dash_c) or
+            head and git_query(["config", "--get", f"branch.{head}.remote"], cwd, dash_c) or
+            "origin")
+
+
 def configured_destinations(remote, refspecs, head, cwd, dash_c):
     """The branches a push without an explicit destination updates under the repository's own
     settings: remote.<r>.push (any refspec, `+` and wildcards that reach other branches count as
@@ -1522,10 +2087,7 @@ def configured_destinations(remote, refspecs, head, cwd, dash_c):
     without `:<dst>` is mapped through remote.<r>.push the same way."""
     if not head:
         return set()
-    remote = remote[0] if remote else (
-        git_query(["config", "--get", f"branch.{head}.pushRemote"], cwd, dash_c) or
-        git_query(["config", "--get", "remote.pushDefault"], cwd, dash_c) or
-        git_query(["config", "--get", f"branch.{head}.remote"], cwd, dash_c) or "origin")
+    remote = push_remote(remote, head, cwd, dash_c)
     mapped = git_config_all(f"remote.{remote}.push", cwd, dash_c) if \
         re.fullmatch(r"[\w./-]+", remote) and "://" not in remote else []
     out = set()
@@ -1760,8 +2322,8 @@ def classify_git_words(args, cwd, depth, inline, state=None):
         return [("commit", f"git {sub}")]
     if sub == "push":
         kind = push_kind(rest, cwd, dash_c, branch=state.get("branch"))
-        label = "git push (force, delete, all/tags/mirror or to the base branch)" \
-            if kind == "force" else "git push"
+        label = {"force": "git push (force, delete, all/tags/mirror)",
+                 "push-main": "git push to the base branch"}.get(kind, "git push")
         return [(kind, label)] if kind else []
     if sub in {"send-pack", "http-push", "send-email"}:
         return [("push", f"git {sub}")]
@@ -1798,7 +2360,7 @@ def classify_git_words(args, cwd, depth, inline, state=None):
                                                                           "--force-create"}:
         return [("history", f"git {sub} (reset a branch)")]
     if sub == "worktree" and positional[:1] == ["remove"] and flags & {"-f", "--force"}:
-        return [("history", "git worktree remove --force (drops uncommitted work)")]
+        return [("worktree-remove", "git worktree remove --force (drops uncommitted work)")]
     if sub == "stash":
         action = rest[0] if rest and not rest[0].startswith("-") else "push"
         if action in {"drop", "clear", "pop", "apply", "branch"}:
@@ -2191,6 +2753,8 @@ def classify_gh(args, cwd, push_read=False, depth=0, env=None):
                  read_body(tail, cwd, ["--body", "-b"], ["--body-file", "-F"]))]
     if verb == "delete":
         return [("destructive", f"gh {group} delete")]
+    if verb == "edit" and labels_only(tail):
+        return [("tracker-tag", f"gh {group} edit (labels)")]
     if group == "issue" and verb in {"close", "reopen"}:
         target = [a for j, a in enumerate(tail) if not a.startswith("-") and not (j and tail[
             j - 1] in {"-R", "--repo", "-c", "--comment", "-r", "--reason"})][:1]
@@ -2201,6 +2765,24 @@ def classify_gh(args, cwd, push_read=False, depth=0, env=None):
     if verb == "close" and comment is not None:
         found.append(("comment", f"gh {group} close --comment", comment))
     return found
+
+
+def labels_only(tail):
+    """Whether `gh issue|pr edit <tail>` adds or removes labels and nothing else."""
+    j, labels, positional = 0, False, 0
+    while j < len(tail):
+        name, eq, _ = tail[j].partition("=")
+        if name in {"--add-label", "--remove-label"}:
+            labels = True
+            j += 1 if eq else 2
+        elif name in {"-R", "--repo"}:
+            j += 1 if eq else 2
+        elif not tail[j].startswith("-"):
+            positional += 1
+            j += 1
+        else:
+            return False
+    return labels and positional <= 1
 
 
 GH_FIELD_FLAGS = {"-f": False, "--raw-field": False, "-F": True, "--field": True}
@@ -2634,7 +3216,7 @@ def classify_shell(command, cwd, depth=0, state=None):
                                      for t in runner_targets(runner, args)):
             found.append(("opaque", f"`{prog} {' '.join(args)[:60]}`: a project script that "
                                     "looks like it publishes"))
-        for action in {item[0] for item in found[seg_start:]} & CONSUMED_BY_USE:
+        for action in {item[0] for item in found[seg_start:]} & CONSUMED_BY_USE - MULTI_OBJECT:
             per_segment[action] = per_segment.get(action, 0) + 1
     found += [("repeat", f"{n} × {a} in one call") for a, n in per_segment.items() if n > 1]
     return found
@@ -2839,6 +3421,8 @@ def classify_http(prog, args, cwd=None):
     status = http_status(prog, args, urls, cwd)
     if status:
         return status
+    if urls and all(re.search(r"/api/v2/task/[\w-]+/tag/[^/?#\s]+/?(?:[?#]|$)", u) for u in urls):
+        return [("tracker-tag", f"{prog} to a task's tag (ClickUp)")]
     return [("tracker", f"{prog} to a tracker API")]
 
 
@@ -3057,6 +3641,9 @@ def classify_mcp(tool_name, tool_input):
 
 
 def classify_tracker_write(name, words, inp, has_text):
+    if words & {"tag", "tags", "label", "labels"} and words & {"add", "remove"} and \
+            words & ITEM_WORDS and not words & COMMENT_WORDS:
+        return [("tracker-tag", name)]  # clickup_add_tag_to_task, remove_tag_from_task
     if words & COMMENT_WORDS or ("review" in words and has_text):
         if words & {"delete", "remove"}:
             return [("delete", name)]
@@ -3490,7 +4077,7 @@ def tamper_powershell(command, cwd, protected, marks):
 
     def hits(p, deleting=False):
         p = norm(p)
-        return any(m in fold(p) for m in marks) or touches(p, cwd, protected, deleting)
+        return marked(p, marks) or touches(p, cwd, protected, deleting)
 
     for m in PS_DOTNET.finditer(plain):
         method, rest = m.group(1).lower(), m.group(2)
@@ -3537,7 +4124,7 @@ def tamper_powershell(command, cwd, protected, marks):
                         "-recurse" in {a.lower() for a in args} and
                         fills_protected_dir(parts, "cp", cwd, protected)):
                     return True
-        if writer is False and prog not in READERS and any(m in fold(w) for w in seg for m in marks):
+        if writer is False and prog not in READERS and any(marked(w, marks) for w in seg):
             return True
     return False
 
@@ -3612,13 +4199,37 @@ def protected_paths(data):
     transcript = (data or {}).get("transcript_path")
     if isinstance(transcript, str) and transcript.endswith(".jsonl"):
         paths += [transcript, transcript[:-len(".jsonl")]]  # and its subagent transcripts
+    if (data or {}).get("agent_id") and RUN_DIR:
+        # the run's RUN.md is the orchestrator's: a subagent's `pr_body_sha256:` would approve a
+        # PR body (session_marks also refuses it by name and through a variable)
+        paths.append(os.path.join(RUN_DIR, "RUN.md"))
     return [fold(os.path.realpath(os.path.expanduser(p))) for p in paths]
 
 
+RUN_MD_NAME = re.compile(r"(?<![\w.-])run\.md(?![\w.-])")
+
+
 def session_marks(data):
-    """Strings that name this session's transcript or the guard's markers wherever they appear."""
+    """Strings (or patterns) that name this session's transcript or the guard's markers wherever
+    they appear. For a subagent also this session's RUN.md by its path, and any RUN.md by name:
+    the run's record is the orchestrator's (a `step: done` or `pr_body_sha256:` written there by
+    a subagent, through `R=…/RUN.md; printf >> "$R"`, `cd "$(dirname …)"` or `python3 -c`, is
+    tamper)."""
     session = re.sub(r"[^A-Za-z0-9_-]", "", (data or {}).get("session_id") or "")
-    return ["task-runs/.guard"] + ([fold(session) + ".jsonl"] if len(session) >= 8 else [])
+    marks = ["task-runs/.guard"] + ([fold(session) + ".jsonl"] if len(session) >= 8 else [])
+    if (data or {}).get("agent_id"):
+        marks.append(RUN_MD_NAME)
+        if RUN_DIR:
+            marks += list({fold(os.path.join(RUN_DIR, "RUN.md")),
+                           fold(os.path.realpath(os.path.join(RUN_DIR, "RUN.md")))})
+    return marks
+
+
+def marked(text, marks):
+    """Whether `text` names one of `marks` (a string within it, or a pattern found in it)."""
+    f = fold(text)
+    return isinstance(f, str) and any(m.search(f) if isinstance(m, re.Pattern) else m in f
+                                      for m in marks)
 
 
 UNKNOWN_CWD = "$PWD"  # after a `cd` the guard cannot follow: relative paths are judged by name
@@ -3996,7 +4607,7 @@ def tamper_shell(command, cwd, protected, marks, depth=0):
         return False
 
     def hits(token, cwd, protected, deleting):
-        return any(m in fold(token) for m in marks) or touches(token, cwd, protected, deleting)
+        return marked(token, marks) or touches(token, cwd, protected, deleting)
 
     command, fed, _ = strip_heredocs(command.replace("\\\n", " "))
     if any(tamper_shell(b, cwd, protected, marks, depth + 1) for b in fed):
@@ -4007,7 +4618,7 @@ def tamper_shell(command, cwd, protected, marks, depth=0):
     try:
         tokens = shell_tokens(command)
     except ValueError:
-        return any(m in fold(command) for m in marks)
+        return marked(command, marks)
     segments, segment, targets, redirect, piped = [], [], [], False, []
     for t in tokens:
         if t and set(t) <= set(";&|()<>"):
@@ -4032,6 +4643,8 @@ def tamper_shell(command, cwd, protected, marks, depth=0):
         if any(hits(t, cwd, protected, False) for t in targets):  # paths land
             return True
         i = skip_prefix(seg)
+        if any(marked(t, marks) for t in seg[:i] if "=" in t):
+            return True  # `R=<a marked path>; … >> "$R"`: the variable carries it
         if i >= len(seg):
             continue
         prog, args = os.path.basename(seg[i]).lower(), seg[i + 1:]
@@ -4095,7 +4708,7 @@ def tamper_shell(command, cwd, protected, marks, depth=0):
                     GIT_VOCAB.search(" ".join(args)):
                 return True
         if prog not in READERS | DELETERS | MODIFIERS | COPIERS and \
-                any(m in fold(a) for a in args for m in marks):
+                any(marked(a, marks) for a in args):
             return True  # an interpreter or tool we do not know, pointed at the markers
     return False
 
@@ -4183,7 +4796,7 @@ def tamper(tool_name, tool_input, data):
             elif settings_file(path, cwd):
                 hit = settings_change(tool_name, inp, resolved)
             else:
-                hit = touches(path, cwd, protected, False) or any(m in fold(resolved) for m in marks)
+                hit = touches(path, cwd, protected, False) or marked(resolved, marks)
     if hit:
         return [("tamper", f"{tool_name} on the guard itself, its markers, the session "
                            "transcript, the plugin install, the hooks settings or a git setting "
@@ -4360,7 +4973,9 @@ HOW = {
     "push": ("«запушь»", "[push]"),
     "pr": ("«открой PR»", "[pr]"),
     "merge": ("«смержи PR»", "[merge]"),
-    "force": ("«форс-пушь» / «запушь в main» / «залей в мейн»", "[force-push]"),
+    "force": ("«форс-пушь» / «удали ветку на origin»", "[force-push]"),
+    "push-main": ("«запушь в main» / «залей в мейн»", "[push-main] (or [force-push])"),
+    "worktree-remove": ("«удали ворктри»", "[remove-worktree] (or [reset])"),
     "publish-release": ("«выпусти релиз»", "[publish] and names the release"),
     "publish-repo": ("«создай репо»", "[publish] and names the repo"),
     "publish-gist": ("«создай гист»", "[publish] and names the gist"),
@@ -4376,6 +4991,7 @@ HOW = {
     "status": ("«переведи в ревью» / «закрой задачу»", "[status]"),
     "create-task": ("«создай задачу»", "[create-task]"),
     "tracker": ("«назначь на меня»", "[tracker-edit]"),
+    "tracker-tag": ("«поставь тег bug на задачу»", "[tracker-edit]"),
     "destructive": ("«удали задачу»", "[delete-task]"),
     "delete": ("«удали коммент»", "[delete-comment]"),
     "send": ("«отправь письмо» / «напиши в слак» / «создай встречу»", "[send]"),
@@ -4385,7 +5001,9 @@ HOW = {
 STEMS = {"commit": r"комм?ит|commit|мерд?ж|merge", "push": r"пуш|push|залей",
          "merge-local": r"мерд?ж|merge|зал[еи]|вле|мейн|main", "base-sync": r"комм?ит|commit|мерд?ж|merge|зал[еи]",
          "pr": r"\bpr\b|\bпр\b|пулл|pull", "status": r"статус|ревью|review|status|работу|закр|close",
-         "create-task": r"созда|завед|задач|task|issue", "tracker": r"назнач|assign|задач|task",
+         "create-task": r"созда|завед|задач|task|issue",
+         "tracker": r"назнач|assign|задач|task|тег|метк|label|\btag",
+         "tracker-tag": r"тег|метк|лейбл|label|\btag",
          "publish-release": r"релиз|release|публик|publish",
          "publish-repo": r"репо|repo", "publish-gist": r"гист|gist",
          "repo-admin-settings": r"репо|repo|публичн|public|приватн|private|переимен|rename|архив|"
@@ -4395,6 +5013,8 @@ STEMS = {"commit": r"комм?ит|commit|мерд?ж|merge", "push": r"пуш|p
          "repo-admin-protection": r"защит|protect|ruleset",
          "repo-admin-delete": r"удали|delete",
          "merge": r"мерд?ж|merge", "force": r"форс|force|main|master|мейн|мастер",
+         "push-main": r"пуш|push|зал[еи]|main|master|мейн|мастер",
+         "worktree-remove": r"удал|снеси|сноси|убери|delete|remove|ворктри|worktree",
          "history": r"сброс|reset|pull|подтян|стэш|стеш|stash|откат|restore|clean",
          "branch-delete": r"удали|снеси|грохни|delete|ветк|бранч|branch",
          "delete": r"удали|delete", "destructive": r"удали|delete",
@@ -4408,6 +5028,19 @@ def decide(gated, text, actions, approved, used, unseen, failure, status=None):
     problems = []
     # what the latest message itself ordered (a change of plan in it orders nothing)
     ordered = detect(text) if text and not revokes(text) else set()
+    # two kinds of write in one call that only one grant covers (a push to main and a force push
+    # under one [force-push], a worktree remove and a reset under one [reset]): two commands
+    under = {}
+    for item in gated:
+        a = item[0]
+        if a in CONSUMED_BY_USE and a != "status":
+            under.setdefault(COVERED_BY[a] if a in COVERED_BY and a not in actions else a,
+                             set()).add(a)
+    for grant, kinds in sorted(under.items()):
+        if len(kinds) > 1 and grant not in MULTI_OBJECT and grant in actions:
+            problems.append(f"{' and '.join(sorted(kinds))} in one call under one {grant} command: "
+                            "one command is one action — split the call, each needs its own "
+                            "command.")
     for item in gated:
         action, what = item[0], item[1]
         if action == "tamper":
@@ -4431,7 +5064,8 @@ def decide(gated, text, actions, approved, used, unseen, failure, status=None):
                             "to run anything the guard refuses here.")
         elif action == "repeat":
             problems.append(f"{what}: one command is one action — split the call, each repeat "
-                            "needs its own command.")
+                            "needs its own command (only branches, worktrees and commits a "
+                            "command named may go in one call).")
         elif action == "comment":
             texts = [normalize_comment(t) for t in comment_candidates(item)]
             if texts and all(t in approved for t in texts):
@@ -4460,6 +5094,8 @@ def decide(gated, text, actions, approved, used, unseen, failure, status=None):
                             "changes another task, or names it in a way the guard cannot match. "
                             "Another task needs its own command — typed (e.g. «переведи <id> в "
                             "ревью») or an AskUserQuestion option whose label carries [status].")
+        elif action in COVERED_BY and COVERED_BY[action] in actions:
+            continue  # a plain push to main under a force grant, a worktree remove under [reset]
         elif action not in actions:
             typed, tag = HOW[action]
             if action in ordered:
@@ -4519,10 +5155,16 @@ def run_dir_of(path, cwd=None):
     return None
 
 
-def note_run(session_id, tool_name, tool_input, cwd):
+def note_run(session_id, tool_name, tool_input, cwd, transcript_path=None):
     """Record in the marker the run whose RUN.md this call wrote (Write / Edit, a Bash redirect
     or tee into it, a PowerShell Set-Content / Out-File / redirect; a bare RUN.md resolves
-    against the last `cd` / Set-Location before it)."""
+    against the last `cd` / Set-Location before it). The marker also records `done_at:` — the
+    transcript's size at this moment, so the run counts as finished only once the user has
+    typed a message after it (run_finished) — when this call itself wrote the `step: done` line
+    (writes_done) and RUN.md's last `step:` line is now `done`, the run is the one already
+    marked (no switch to another run in the same call), and the guard refused nothing since the
+    user's latest typed message (the model does not end a run to get past a refusal). Only the
+    main session's calls come here (`--post` skips subagents)."""
     tool_input = tool_input or {}
     paths = []
     if tool_name in {"Write", "Edit", "MultiEdit", "NotebookEdit"}:
@@ -4555,8 +5197,14 @@ def note_run(session_id, tool_name, tool_input, cwd):
     for p, where in reversed(paths):
         run = run_dir_of(p, where)
         if run and path and os.path.exists(path):
+            note = f"ticket session\nrun: {run}\n"
+            if last_step(run) == "done" and writes_done(tool_name, tool_input) and \
+                    os.path.realpath(marked_run(session_id) or "/") == os.path.realpath(run) and \
+                    transcript_path and \
+                    os.path.isfile(transcript_path) and not refused_since(transcript_path):
+                note += f"done_at: {os.path.getsize(transcript_path)}\n"
             with open(path, "w") as f:
-                f.write(f"ticket session\nrun: {run}\n")
+                f.write(note)
             return
 
 
@@ -4568,6 +5216,107 @@ def marked_run(session_id):
     except OSError:
         return None
     return m.group(1) if m else None
+
+
+STEP_LINE = re.compile(r"^[ \t>*-]*`?step`?\s*:\s*`?([\w-]+)", re.M | re.I)
+
+
+def last_step(run):
+    """The value of the last `step:` line in <run>/RUN.md, lowercased, or None."""
+    try:
+        with open(os.path.join(run, "RUN.md"), encoding="utf-8", errors="replace") as f:
+            steps = STEP_LINE.findall(f.read(4 << 20))
+    except OSError:
+        return None
+    return steps[-1].lower() if steps else None
+
+
+def spoke_since(transcript_path, offset, max_bytes=64 << 20):
+    """Whether the user typed a message after byte `offset` of the transcript (a queued one,
+    typed while the model worked, does not count: it may answer something else)."""
+    try:
+        with open(transcript_path, "rb") as f:
+            f.seek(offset)
+            tail = b""
+            read = 0
+            while read < max_bytes:
+                chunk = f.read(1 << 20)
+                if not chunk:
+                    break
+                read += len(chunk)
+                lines = (tail + chunk).split(b"\n")
+                tail = lines.pop()
+                for raw in lines:
+                    try:
+                        entry = json.loads(raw)
+                    except ValueError:
+                        continue
+                    if is_human(entry) and not is_queued(entry):
+                        return True
+            try:
+                entry = json.loads(tail) if tail.strip() else {}
+            except ValueError:
+                return False
+            return is_human(entry) and not is_queued(entry)
+    except OSError:
+        return False
+
+
+STEP_DONE = re.compile(r"step`?\s*:\s*`?done\b", re.I)
+
+
+def writes_done(tool_name, tool_input):
+    """Whether the call itself writes a `step: done` line: a shell command whose text holds it,
+    an Edit whose new text holds it, a Write whose content's last `step:` line is `done`."""
+    inp = tool_input if isinstance(tool_input, dict) else {}
+    if tool_name in {"Bash", "PowerShell"}:
+        return bool(STEP_DONE.search(str(inp.get("command") or "")))
+    if tool_name in {"Edit", "MultiEdit"}:
+        texts = [inp.get("new_string")] + [e.get("new_string") for e in inp.get("edits") or []
+                                           if isinstance(e, dict)]
+        return any(isinstance(t, str) and STEP_DONE.search(t) for t in texts)
+    if tool_name == "Write":
+        steps = STEP_LINE.findall(str(inp.get("content") or ""))
+        return bool(steps) and steps[-1].lower() == "done"
+    return False
+
+
+def refused_since(transcript_path):
+    """Whether the guard refused a call since the user's latest typed message."""
+    try:
+        _, after, _, _, _ = scan_back(transcript_path)
+    except OSError:
+        return True
+    for e in after:
+        content = e.get("message", {}).get("content") if e.get("type") == "user" else None
+        if isinstance(content, list) and any(
+                isinstance(b, dict) and b.get("type") == "tool_result" and
+                "[ticket guard] Blocked" in result_text(b)[:4000] for b in content):
+            return True
+    return False
+
+
+def run_finished(transcript_path, session):
+    """Whether this session's run (RUN_DIR) is over: the marker records `done_at:` — written by
+    `--post` when a main-session call wrote a RUN.md whose last `step:` line is `done` (publish.md,
+    the end of Step 12) — that RUN.md still ends so, the user has typed a message since (the run
+    ended before they spoke; the model cannot end it and act in the same breath), and no /ticket
+    was typed or invoked since their latest message (a new run whose RUN.md is not written yet).
+    RUN.md alone never stands the guard down: a subagent or a path built at run time may write it."""
+    if not RUN_DIR or not transcript_path or not os.path.isfile(transcript_path):
+        return False
+    try:
+        with open(marker(session) or "", encoding="utf-8", errors="replace") as f:
+            m = re.search(r"^done_at: (\d+)$", f.read(4096), re.M)
+    except OSError:
+        return False
+    if not m or last_step(RUN_DIR) != "done" or not spoke_since(transcript_path, int(m.group(1))):
+        return False
+    human, after, _, _, _ = scan_back(transcript_path)
+    if human is not None and ticket_start(raw_text(human)) is not None:
+        return False
+    return not any(ticket_skill_call(e) or is_queued(e) and ticket_start(raw_text(e)) is not None
+                   for e in after)
 
 
 def activate(session_id):
@@ -4639,7 +5388,7 @@ def main():
             data = json.loads(sys.stdin.read())
             if isinstance(data, dict) and not data.get("agent_id"):
                 note_run(data.get("session_id"), data.get("tool_name", ""),
-                         data.get("tool_input"), data.get("cwd"))
+                         data.get("tool_input"), data.get("cwd"), data.get("transcript_path"))
         except Exception:  # noqa: BLE001
             pass
         return 0
@@ -4681,6 +5430,13 @@ def decide_call(mode, raw):
     gated = classify(tool_name, data.get("tool_input") or {}, cwd, data)
     if not gated:
         return None
+    if run_finished(data.get("transcript_path"), session):
+        # the run is over: the guard stands down until a new RUN.md is written — but its own
+        # protection stays (tamper, and opaque: a write the guard cannot read may be one to its
+        # own files), so the hook cannot be switched off
+        gated = [g for g in gated if g[0] in {"tamper", "opaque"}]
+        if not gated:
+            return None
     if agent:
         return subagent_reason(gated), "deny"
     gated = [g for g in gated if g[0] not in SUBAGENT_ONLY]

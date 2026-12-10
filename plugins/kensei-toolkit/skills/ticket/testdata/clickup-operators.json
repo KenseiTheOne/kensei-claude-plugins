@@ -16,8 +16,8 @@
  "dedicated_tools": [
   {
    "tool": "mcp__clickup__clickup_add_tag_to_task",
-   "role": "write",
-   "guard_class": "tracker"
+   "role": "tag",
+   "guard_class": "tracker-tag"
   },
   {
    "tool": "mcp__clickup__clickup_add_task_dependency",
@@ -236,8 +236,8 @@
   },
   {
    "tool": "mcp__clickup__clickup_remove_tag_from_task",
-   "role": "write",
-   "guard_class": "tracker"
+   "role": "tag",
+   "guard_class": "tracker-tag"
   },
   {
    "tool": "mcp__clickup__clickup_remove_task_dependency",

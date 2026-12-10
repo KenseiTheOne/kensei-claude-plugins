@@ -67,7 +67,8 @@ Final message, short, in the user's language:
 - if stopped, the one thing that would unblock it;
 - `earlier_commands:`, as "ordered earlier, not carried out";
 - one ready-line with only what this outcome and channel allow (a push to the default branch only
-  when asked for or the rules land work there):
+  when asked for or the rules land work there), last, as plain text (not quoted with `>`), with
+  no «или» anywhere in the message — a bare «да» to it is the command for what it names:
 
   > Ничего не закоммичено и не отправлено. Готово по команде: коммит в `task/<id>-<slug>` ·
   > push · PR · комментарий в задачу (сначала покажу текст) · статус → «in review».
@@ -180,7 +181,8 @@ On «мердж в мейн» (option tag `[merge-local]`), with `head_sha` reco
 
 #### Push to the base branch
 
-On its own command (option tag `[force-push]`):
+On its own command (option tag `[push-main]`; a merge offered with it: «Коммит + мердж в main +
+push [commit] [merge-local] [push-main]»):
 
 1. `git fetch origin <target>`; `origin/<target>` not an ancestor of `HEAD` → "When the base
    moved" first.
@@ -246,6 +248,22 @@ goes through the pipeline — your own edit is in no report and unreviewed.
 4. Rewrite `REPORT.md`, show the gate again. A command given with the change applies to this
    result. After a push or local merge, the change is a new commit on the task branch: switch back
    first (part of the change command, clean-tree precondition) and re-take the baseline.
+
+### 8. Closing the run
+
+When the gate is settled — every command given at it carried out or declined, nothing the user
+ordered still open, or the user moves on to other work or says the task is over — the run is
+finished. As its very last write, append the line to `RUN.md`:
+
+```bash
+printf 'step: done\n' >> <run_dir>/RUN.md
+```
+
+Write it exactly so — a literal path, from the main session — so the guard's PostToolUse hook
+notes it. From the user's next message on, the guard stands down for this session (`SKILL.md`,
+"The guard"): later work in the session is outside the run and goes by the user's own rules. Nothing of this task is published
+after `step: done`; anything more for it is a new `/ticket`, which writes a new `RUN.md` and brings
+the guard back. Never write `step: done` earlier, to get past a refusal.
 
 ---
 
