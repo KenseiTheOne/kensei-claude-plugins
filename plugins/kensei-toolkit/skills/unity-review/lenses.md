@@ -1,6 +1,6 @@
 # unity-review — lenses
 
-Read by reviewer agents (SKILL.md Step 5). Read the severity section and your own lens
+Read by reviewer agents (SKILL.md, "Reviewers and refutation"). Read the severity section and your own lens
 section(s). Each list names what to look for; a finding still needs a location in the change and
 a concrete failure scenario. Items marked "when used" apply only when the project context line,
 an `.asmdef` or the code's usings show the technology is in use.
@@ -8,15 +8,36 @@ an `.asmdef` or the code's usings show the technology is in use.
 ## Severity
 
 - **Critical** — a player-visible failure or data loss in a reachable situation: crash, hang,
-  leak that grows over a session, broken save, a feature that does not work on a target platform,
-  a serialized reference that silently goes missing.
+  an exception on a regular path, a leak that can run out of memory in a normal session, broken
+  save, a feature that silently does not work (on a target platform or anywhere), a serialized
+  reference or value that silently goes missing.
 - **Warning** — a real cost or risk that does not break immediately: per-frame GC allocation on a
-  hot path, a lifecycle bug that bites on scene reload or domain reload, cost that scales badly
-  with content.
+  hot path, a leak that grows but is freed by a scene load or stays small in a session, a
+  lifecycle bug that bites on scene reload or domain reload, cost that scales badly with
+  content, a bug latent until a caller the change does not add yet.
 - **Suggestion** — a clear, cheap improvement with a stated benefit. Skip anything that is taste.
 
+Rate a leak by its rate and what frees it: a material per spawn every 2 s that only a scene load
+frees is a Warning on a short level and Critical in an endless mode. Say which in the scenario.
+
 Calibrate to the target platforms: mobile is strict on GC, memory and thermals; WebGL has no
-threads; IL2CPP strips code and has no JIT.
+threads; IL2CPP has no JIT and strips code by the project's managed stripping level (at Minimal
+it keeps user assemblies).
+
+## Not findings
+
+Claims that sound right and are not; do not report them:
+
+- assigning an equal string to uGUI `Text.text` or `TMP_Text.text`: the setter compares and
+  skips the rebuild — the cost is building the string, not a canvas rebuild;
+- a lambda that captures nothing: the compiler caches the delegate, no allocation per call;
+- string concatenation of ints boxing them: current compilers call `ToString()` — it still
+  allocates the strings;
+- per-object material instances breaking batching under the SRP Batcher: it batches by shader
+  variant (they still leak; see Memory & lifecycle);
+- LINQ, `GetComponent` or `Find*` in `Awake` / `Start` / `OnEnable` that runs once: not a hot
+  path;
+- a `+=` in `OnEnable` with the matching `-=` in `OnDisable`.
 
 ## Performance
 
@@ -30,7 +51,9 @@ callers before calling a path hot.
   interfaces.
 - LINQ in hot paths or per-item loops.
 - Unity API cost: `GetComponent`/`Find*`/`FindObjectsByType` per frame, `Camera.main` in old
-  versions, `.material` (instantiates) versus `.sharedMaterial`, `transform` chains, `SendMessage`,
+  versions, `.material` (instantiates; the fix is a shared material, or `Destroy` of the
+  instance in `OnDestroy` — under URP/HDRP with the SRP Batcher never `MaterialPropertyBlock`,
+  which takes the renderer out of it), `transform` chains, `SendMessage`,
   physics queries allocating (`RaycastAll` versus `RaycastNonAlloc`), `WaitForSeconds` created
   each iteration.
 - Physics and timing: work in `FixedUpdate` that belongs in `Update` or the reverse; layer masks
@@ -48,9 +71,19 @@ callers before calling a path hot.
 ## Memory & lifecycle
 
 - Events and callbacks: `+=` without a matching `-=` in `OnDisable`/`OnDestroy`/`Dispose`; static
-  events holding destroyed objects; lambdas subscribed so they cannot be removed.
+  events holding destroyed objects; lambdas subscribed so they cannot be removed. A handler that
+  throws inside `event?.Invoke` skips the handlers after it and the caller's code after the
+  `Invoke` (a `Destroy` there never runs).
+- `Destroy` takes effect at the end of the frame: a second call in the same frame (two hits on a
+  dying enemy) still sees the object alive — death logic needs a flag, not `current <= 0`.
+  Counters decremented only on death drift when objects go another way (scene unload); count in
+  `OnDestroy`.
 - Async and coroutines: `async` methods or UniTask continuing after the object is destroyed
   (missing cancellation token tied to the object's lifetime); coroutines on disabled objects.
+- Addressables `AssetReference`: a second `LoadAssetAsync` while the first operation is valid
+  logs "already been loaded" and returns an invalid handle, and `.Completed +=` on it throws —
+  load once and cache `Result` (or `InstantiateAsync` + `ReleaseInstance` per object), and
+  `ReleaseAsset` in `OnDestroy`.
 - Assets: Addressables handles never released or released twice, `Resources.Load` without
   unload where it matters, runtime-created textures, meshes, materials and RenderTextures never
   destroyed.
@@ -95,9 +128,13 @@ callers before calling a path hot.
 
 Use the target platforms from the context line; skip platforms that are not targets.
 
+- Reflection by name on any platform: `Type.GetType("Name")` without an assembly-qualified name
+  searches only the calling assembly and mscorlib, so a type in another `.asmdef` is null; check
+  that the type exists at all, and that a null result is not skipped silently.
 - IL2CPP: reflection or `Type.GetType` on types that stripping removes (needs `link.xml` or
-  `[Preserve]`), generic virtual methods and `MakeGenericType` without AOT hints, serializers
-  that rely on runtime code generation.
+  `[Preserve]`; the risk depends on the managed stripping level in the facts line), generic
+  virtual methods and `MakeGenericType` without AOT hints, serializers that rely on runtime code
+  generation.
 - Mobile (Android, iOS): main-thread file or network I/O, `Application.persistentDataPath` usage
   and file size, permissions requested in code, background/pause handling (`OnApplicationPause`
   saving state), texture and memory budgets, frame-rate and thermal cost.

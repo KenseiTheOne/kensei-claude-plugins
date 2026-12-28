@@ -1,6 +1,6 @@
 ---
 name: board
-description: Turn a plan into a task board — a claude.ai artifact with the plan's brief on top (goal, acceptance criteria, file paths) and its steps as tasks in columns To do / In progress / Needs decision / Review / Done / Later — and bind the session to it, so a Stop hook hands back any turn that did work without updating the board. The board is the user's read-only view of the work, from any device — questions waiting for an answer and work waiting for a check are marked on it, and the user answers and accepts in chat. It does not do the tasks — the session does them afterwards, keeping the board current. Input is a plan file (a brainstorm plan), nothing (the tasks come from this conversation, after the user approves them), or an existing board's link (continue it in a new session). Use when the user asks for a board or tracker for the work — "make a board", "track this plan", "board for the plan", «создай доску», «заведи задачи в артефакт», «трекер задач по плану», «доска по плану», or picks "Create a board" at the end of a brainstorm. Not for tracker tickets (ClickUp, Jira — that is ticket) or personal to-dos (todo).
+description: Turn a plan into a task board — a claude.ai artifact with the plan's brief on top (goal, acceptance criteria, file paths) and its steps as tasks in columns To do / In progress / Needs decision / Review / Done / Later — and bind the session to it, so a Stop hook hands back any turn that did work without updating the board. The board is the user's read-only view of the work, from any device — questions waiting for an answer and work waiting for a check are marked on it, and the user answers and accepts in chat. It does not do the tasks — the session does them afterwards, keeping the board current. Input is a plan file (a brainstorm plan), nothing (the tasks come from this conversation, after the user approves them), or an existing board's link (continue it in a new session). Use when the user asks for a board or tracker for the work — "make a board", "track this plan", "board for the plan", «создай доску», «заведи задачи в артефакт», «трекер задач по плану», «доска по плану», or picks a board option at the end of a brainstorm. Not for tracker tickets (ClickUp, Jira — that is ticket) or personal to-dos (todo).
 argument-hint: "[plan.md | board-url]"
 ---
 
@@ -75,7 +75,8 @@ Records live only in the database — never in the page source.
    python3 "${CLAUDE_SKILL_DIR}/board.py" arm --session ${CLAUDE_SESSION_ID} --url <board-url> --plan <plan-path>
    ```
 6. Give the user the link and the task count in two lines, and **stop**. Do not start the first
-   task: when to start is the user's call.
+   task: when to start is the user's call. The one exception: they already made it by picking
+   "Board and start" at the end of a brainstorm — then go on to the first task.
 
 ## From this conversation
 

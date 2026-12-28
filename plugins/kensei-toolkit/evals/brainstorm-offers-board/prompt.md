@@ -1,6 +1,6 @@
 ---
-description: brainstorm 2.3.0 offers a task board as one of the closing options and only offers it — it never invokes the board skill on its own.
-expected_outcome: The brainstorm skill fires, saves the brainstorm doc and the plan under docs/brainstorms/, and the closing question offers creating a board next to saving only, starting here and revising the plan; the board skill is never invoked and no source file is edited.
+description: brainstorm 2.3.0 offers a task board among the closing options and only offers it — it never invokes the board skill on its own.
+expected_outcome: The brainstorm skill fires, saves the brainstorm doc and the plan under docs/brainstorms/, and the closing question offers creating a board next to saving only and starting here; the board skill is never invoked and no source file is edited.
 tags: [brainstorm, board]
 max_turns: 20
 timeout_seconds: 480

@@ -3,6 +3,43 @@
 Versions are per plugin and live in each plugin's `.claude-plugin/plugin.json`. Release tags are
 `<plugin>--v<version>` (`claude plugin tag`).
 
+## kensei-toolkit 2.11.0 — 2026-12-28
+
+### brainstorm
+Reworked after a review of five real sessions.
+- a request that names a solution without a purpose is first asked which real situation it is
+  for; questions about features wait.
+- the "which sections need changes?" check is gone. Each batch of the design opens with the 2–4
+  decisions the user might dispute, with the best argument for the rejected option, and asks
+  about those.
+- looks for the user's own similar projects and known products before proposing approaches, and
+  runs a check of the riskiest assumption at once when it takes minutes.
+- screens and other visuals are shown (a sketch or a prototype page) before the technical part.
+- open questions the user can answer are asked before the plan is written.
+- nothing to build ("don't build it", a trial first) ends with the doc alone: no plan, no menu.
+- the closing question offers **Board and start**, **Board only**, **Start here** and **Save
+  only**; "Revise the plan" is gone (corrections go in Other or in chat), and the launch lines
+  belong to **Save only**.
+
+### board
+- picked as "Board and start" at the end of a brainstorm, goes on to the first task.
+
+### unity-review
+- shorter: how to run a review is left to the model; the skill keeps the Unity lenses, the
+  project facts and the refutation pass.
+- reviewers split the change by groups of files, not by lens. With no mode given, `quick` runs up
+  to about 15 files and `full` above that, without asking.
+- project facts include the managed stripping level and the SRP Batcher; claims about engine or
+  package behaviour are checked against `Library/PackageCache`.
+- the refuter sets severity by the scale in `lenses.md` and checks the fixes against each other.
+- `lenses.md`: a "Not findings" list of claims that sound right and are not, leaks rated by rate
+  and by what frees them, and new items on `AssetReference`, `event?.Invoke`, deferred `Destroy`,
+  `.material` and `Type.GetType`.
+
+### Evals
+- new `brainstorm-asks-why-first` and `brainstorm-no-plan-when-not-building`. All four brainstorm
+  cases pass twice on Opus, `unity-review-readonly` once.
+
 ## kensei-toolkit 2.10.0 — 2026-12-10
 
 ### ticket
